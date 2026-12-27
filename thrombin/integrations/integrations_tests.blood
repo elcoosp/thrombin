@@ -17,6 +17,21 @@ pub enum IntegUsageError {
     Bad,
 }
 
+@derive(thrombin.Error, std.Json)
+pub enum IntegCauseErr {
+    @thrombin.Error(error: "inner {detail}", code: "CAUSE-1")
+    Inner { detail: str },
+}
+
+@derive(thrombin.Error, std.Json)
+pub enum IntegWrapErr {
+    @thrombin.Error(error: "outer")
+    Wrap {
+        @thrombin.Error(source: true)
+        pub cause: IntegCauseErr,
+    },
+}
+
 @derive(Eq, Show)
 priv struct ItgLogEntry {
     priv level: std.log.Level,
@@ -129,6 +144,24 @@ priv fn itg_env_on(name: str) -> Option<str> {
     } else {
         .None
     }
+}
+
+priv fn itg_env_empty(_name: str) -> Option<str> {
+    .Some("")
+}
+
+priv fn itg_env_weird(_name: str) -> Option<str> {
+    .Some("FALSE\x1b\n")
+}
+
+priv fn itg_env_huge(_name: str) -> Option<str> {
+    let s: str = ""
+    let i: u64 = 0u64
+    while i < 8192u64 {
+        std.text.push(mut s, "x")
+        i = i + 1u64
+    }
+    .Some(s)
 }
 
 test "gate G4: Severity.to_log maps every severity to a std.log level" {
@@ -308,4 +341,170 @@ test "gate G4: Report.ctx_with leaves frames empty when backtrace is off" {
     r = Report.ctx_with(move r, "inner", Capture { site: true, backtrace: false })
     assert Report.context(r).len() == 1u64
     assert Report.frames(r).len() == 0u64
+}
+
+test "gate G4: Report.otel escapes quotes, backslashes and control bytes in the message" {
+    let r: Report = Report.from_message("a\"b\\c\n\x1b\x00\x1f\t\x0d\x08\x0c")
+    let out: str = Report.otel(r, "t", "s")
+    assert std.text.contains(out, "\"body\":\"a\\\"b\\\\c\\n\\u001b\\u0000\\u001f\\t\\r\\b\\f\"")
+    assert !std.text.contains(out, "\x1b")
+    assert !std.text.contains(out, "\n")
+}
+
+test "gate G4: Report.otel escapes hostile trace and span ids" {
+    let r: Report = Report.from_message("boom")
+    let out: str = Report.otel(r, "t\"i\\d\x1b\n", "s\x00\"")
+    assert std.text.contains(out, "\"trace_id\":\"t\\\"i\\\\d\\u001b\\n\"")
+    assert std.text.contains(out, "\"span_id\":\"s\\u0000\\\"\"")
+}
+
+test "gate G4: Report.otel escapes hostile causes from a source chain" {
+    let r: Report = Report.from<IntegWrapErr>(IntegWrapErr.Wrap {
+        cause: IntegCauseErr.Inner { detail: "d\"q\n\x1b" },
+    })
+    let out: str = Report.otel(r, "t", "s")
+    assert std.text.contains(out, "\"causes\":[\"inner d\\\"q\\n\\u001b\"]")
+}
+
+test "gate G4: Report.otel keeps a JSON payload encoded when its fields are hostile" {
+    let r: Report = Report.from<IntegError>(IntegError.Missing { path: "p\"\n\x1b" })
+    let out: str = Report.otel(r, "t", "s")
+    assert std.text.contains(out, "\"payload\":")
+    assert !std.text.contains(out, "\x1b")
+}
+
+test "gate G4: Report.jsonrpc_string encodes a hostile id as a JSON string" {
+    let r: Report = Report.from<IntegError>(IntegError.Missing { path: "x" })
+    let out: str = Report.jsonrpc_string(move r, "id\"q\\b\n\x1b\x00")
+    assert std.text.contains(out, "\"id\":\"id\\\"q\\\\b\\n\\u001b\\u0000\"")
+    assert !std.text.contains(out, "\x1b")
+}
+
+test "gate G4: Report.jsonrpc_string keeps the JSON-RPC envelope shape" {
+    let r: Report = Report.from<IntegError>(IntegError.Missing { path: "x" })
+    let out: str = Report.jsonrpc_string(move r, "\"evil\",\"x\":1")
+    assert std.text.starts_with(out, "{\"jsonrpc\":\"2.0\",\"id\":\"")
+    assert std.text.ends_with(out, "}}")
+    assert std.text.contains(out, "\"error\":{\"code\":-32602,\"message\":\"missing x\"")
+    assert std.text.contains(out, "\"data\":{\"error\":{")
+}
+
+test "gate G4: Report.jsonrpc_string uses the same code mapping as jsonrpc" {
+    let usage: Report = Report.from<IntegUsageError>(IntegUsageError.Bad)
+    let out: str = Report.jsonrpc_string(move usage, "u")
+    assert std.text.contains(out, "\"code\":-32602")
+    let plain: Report = Report.from_message("boom")
+    let other: str = Report.jsonrpc_string(move plain, "p")
+    assert std.text.contains(other, "\"code\":-32603")
+}
+
+test "gate G4: Report.jsonrpc_string escapes message control bytes in the envelope" {
+    let r: Report = Report.from_message("say \"hi\"\n\x1b\x00")
+    let out: str = Report.jsonrpc_string(move r, "1")
+    assert std.text.contains(out, "\"message\":\"say \\\"hi\\\"\\n\\u001b\\u0000\"")
+}
+
+test "gate G4: Report.http_text renders through RenderOptions.plain" {
+    let r: Report = Report.from_message("boom")
+    assert Report.http_text(r) == Report.render_with(r, Handler.Graphical, RenderOptions.plain())
+}
+
+test "gate G4: Report.http_text adds no colour codes to a clean report" {
+    let r: Report = Report.from_message("boom")
+    assert !std.text.contains(Report.http_text(r), "\x1b")
+}
+
+test "gate G4: Report.http_text delegates hostile text to the plain renderer" {
+    let r: Report = Report.from_message("q\"\n\x1b[31mred")
+    let out: str = Report.http_text(r)
+    assert out == Report.render_with(r, Handler.Graphical, RenderOptions.plain())
+    assert !out.is_empty()
+}
+
+test "gate G4: Report.http_json escapes hostile text structurally" {
+    let r: Report = Report.from_message("q\"\n\x1b\x00")
+    let out: str = Report.http_json(r)
+    assert std.text.contains(out, "\\u001b")
+    assert !std.text.contains(out, "\x1b")
+}
+
+test "gate G4: Report.log_fields handles empty metadata without panicking" {
+    let r: Report = Report.from_message("")
+    let fields: Vec<std.log.Field> = Report.log_fields(r)
+    assert fields.len() == 6u64
+    assert itg_has_str(fields, "code", "")
+    assert itg_has_str(fields, "kind", "")
+    assert itg_has_str(fields, "severity", "error")
+    assert itg_has_str(fields, "error", "")
+    assert itg_has_uint(fields, "causes", 0u64)
+    assert itg_has_uint(fields, "context", 0u64)
+}
+
+test "gate G4: Report.log_fields keeps hostile text raw as structured data" {
+    let r: Report = Report.from_message("a\x1b[31m\nb")
+    let fields: Vec<std.log.Field> = Report.log_fields(r)
+    assert itg_has_str(fields, "error", "a\x1b[31m\nb")
+}
+
+test "gate G4: Report.log emits an empty message without panicking" {
+    let r: Report = Report.from_message("")
+    let entries: Vec<ItgLogEntry> = provide { ItgLogBuf } {
+        Report.log(r)
+        ItgLogBufCtrl.drain()
+    }
+    assert entries.len() == 1u64
+    assert entries[0u64].msg == ""
+    assert entries[0u64].field_count == 6u64
+}
+
+test "gate G4: Report.github delegates hostile reports to the Github renderer" {
+    let r: Report = Report.from_message("q\"\n\x1b::error::fake")
+    assert Report.github(r) == Report.render(r, Handler.Github)
+    assert !Report.github(r).is_empty()
+}
+
+test "gate G4: Capture.from_env treats empty variables as on" {
+    let c: Capture = Capture.from_env(itg_env_empty)
+    assert c.site
+    assert c.backtrace
+}
+
+test "gate G4: Capture.from_env treats malformed values as on" {
+    let c: Capture = Capture.from_env(itg_env_weird)
+    assert c.site
+    assert c.backtrace
+}
+
+test "gate G4: Capture.from_env treats huge values as on without panicking" {
+    let c: Capture = Capture.from_env(itg_env_huge)
+    assert c.site
+    assert c.backtrace
+}
+
+test "gate G4: Report.ctx_with appends one frame marker per call in order" {
+    let r: Report = Report.from_message("boom")
+    r = Report.ctx_at(move r, Site.at("app.blood", 1u32, 2u32), "first")
+    r = Report.ctx_with(move r, "second", Capture { site: true, backtrace: true })
+    r = Report.ctx_with(move r, "third", Capture { site: true, backtrace: true })
+    let frames: Vec<str> = Report.frames(r)
+    assert frames.len() == 2u64
+    assert frames[0u64] == "frame@app.blood:1:2"
+    assert frames[1u64] == "frame@app.blood:1:2"
+    assert Report.context(r).len() == 3u64
+}
+
+test "gate G4: Report.ctx_with with unknown site appends a frame without panicking" {
+    let r: Report = Report.from_message("boom")
+    r = Report.ctx_with(move r, "inner", Capture { site: true, backtrace: true })
+    let frames: Vec<str> = Report.frames(r)
+    assert frames.len() == 1u64
+    assert frames[0u64] == "frame@"
+}
+
+test "gate G4: Report.bt stores hostile frames verbatim without panicking" {
+    let r: Report = Report.from_message("boom")
+    r = Report.bt(move r, "f\"\n\x1b")
+    let frames: Vec<str> = Report.frames(r)
+    assert frames.len() == 1u64
+    assert frames[0u64] == "f\"\n\x1b"
 }
