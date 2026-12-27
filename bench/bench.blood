@@ -1,4 +1,4 @@
-/// Benchmarks for the happy path, error construction, Report, and renders. Owned by lane E.
+/// Benchmarks for the happy path, error construction, Report, renders and hardening helpers.
 namespace bench
 
 @derive(thrombin.Error, Eq, std.Json)
@@ -158,6 +158,119 @@ priv fn time_snapshot_json(snapshot: thrombin.Snapshot, iters: u64) -> u64 {
     elapsed
 }
 
+
+priv fn hostile_message() -> str {
+    "bad \x1b[31mred\x1b[0m \x00 nul \r cr \n lf \t tab % , : \"q\" \\ ütf8 αβγ 😀"
+}
+
+priv fn clean_message() -> str {
+    "a clean ascii message with spaces and no control bytes at all"
+}
+
+priv fn clamp_message() -> str {
+    "éééééééééééééééééééééééééééééééééééééééééééééééééééé"
+}
+
+priv fn time_sanitize(s: str, iters: u64) -> u64 {
+    let t0: u64 = std.perf.now_ns()
+    let acc: u64 = 0u64
+    let i: u64 = 0u64
+    while i < iters {
+        let r: str = thrombin.sanitize_text(s)
+        acc = acc + r.len()
+        i = i + 1u64
+    }
+    let elapsed: u64 = std.perf.now_ns() - t0
+    let _ = acc.black_box()
+    elapsed
+}
+
+priv fn time_clamp(s: str, max: u64, iters: u64) -> u64 {
+    let t0: u64 = std.perf.now_ns()
+    let acc: u64 = 0u64
+    let i: u64 = 0u64
+    while i < iters {
+        let r: str = thrombin.clamp_text(s, max)
+        acc = acc + r.len()
+        i = i + 1u64
+    }
+    let elapsed: u64 = std.perf.now_ns() - t0
+    let _ = acc.black_box()
+    elapsed
+}
+
+priv fn time_render_opts(report: thrombin.Report, handler: thrombin.Handler, opts: thrombin.RenderOptions, iters: u64) -> u64 {
+    let t0: u64 = std.perf.now_ns()
+    let acc: u64 = 0u64
+    let i: u64 = 0u64
+    while i < iters {
+        let s: str = thrombin.Report.render_with(report, handler, opts)
+        acc = acc + s.len()
+        i = i + 1u64
+    }
+    let elapsed: u64 = std.perf.now_ns() - t0
+    let _ = acc.black_box()
+    elapsed
+}
+
+priv fn time_snapshot_json_with(snapshot: thrombin.Snapshot, max: u64, iters: u64) -> u64 {
+    let t0: u64 = std.perf.now_ns()
+    let acc: u64 = 0u64
+    let i: u64 = 0u64
+    while i < iters {
+        let s: str = thrombin.Snapshot.json_with(snapshot, max)
+        acc = acc + s.len()
+        i = i + 1u64
+    }
+    let elapsed: u64 = std.perf.now_ns() - t0
+    let _ = acc.black_box()
+    elapsed
+}
+
+priv fn build_reports(count: u64, with_payload: bool) -> Vec<thrombin.Report> {
+    let rs: Vec<thrombin.Report> = []
+    let i: u64 = 0u64
+    while i < count {
+        if with_payload {
+            rs.push(thrombin.Report.from<BenchError>(sample_error()))
+        } else {
+            rs.push(thrombin.Report.from_meta<BenchError>(sample_error()))
+        }
+        i = i + 1u64
+    }
+    rs
+}
+
+priv fn time_take(mut rs: Vec<thrombin.Report>, want_some: bool, iters: u64) -> u64 {
+    let t0: u64 = std.perf.now_ns()
+    let acc: u64 = 0u64
+    let i: u64 = 0u64
+    while i < iters {
+        let maybe_r: Option<thrombin.Report> = try {
+            .Some(rs.pop()?)
+        } catch {
+            std.NotFound => .None,
+        }
+        if maybe_r is .Some {
+            let r: thrombin.Report = maybe_r.value
+            let got: Option<BenchError> = thrombin.Report.take<BenchError>(move r)
+            if want_some {
+                if got is .Some {
+                    acc = acc + 1u64
+                }
+            } else {
+                if got is .None {
+                    acc = acc + 1u64
+                }
+            }
+        }
+        i = i + 1u64
+    }
+    let elapsed: u64 = std.perf.now_ns() - t0
+    let _ = acc.black_box()
+    elapsed
+}
+
 priv fn fmt_ns_per_op(elapsed: u64, iters: u64) -> str {
     if iters == 0u64 {
         return "0.0"
@@ -209,6 +322,46 @@ test "bench: publish ns/op table" {
     let json_ns: u64 = time_render(report, thrombin.Handler.Json, renders)
     let snapshot_ns: u64 = time_snapshot_json(snapshot, renders)
 
+    let hostile: str = hostile_message()
+    let clean: str = clean_message()
+    let long_text: str = clamp_message()
+    let hostile_report: thrombin.Report = thrombin.Report.from_message(hostile)
+    let clean_o: thrombin.RenderOptions = thrombin.RenderOptions.default()
+    let raw_o: thrombin.RenderOptions = thrombin.RenderOptions.with_sanitize(clean_o, false)
+    let width_o: thrombin.RenderOptions = thrombin.RenderOptions { width: 40u32, ..clean_o }
+    let take_iters: u64 = 5000u64
+    let _ = time_sanitize(clean, 1000u64)
+    let _ = time_sanitize(hostile, 1000u64)
+    let _ = time_clamp(long_text, 32u64, 1000u64)
+    let _ = time_render_opts(hostile_report, thrombin.Handler.Graphical, clean_o, 1000u64)
+    let _ = time_render_opts(hostile_report, thrombin.Handler.Graphical, raw_o, 1000u64)
+    let _ = time_render_opts(hostile_report, thrombin.Handler.Compact, clean_o, 1000u64)
+    let _ = time_render_opts(hostile_report, thrombin.Handler.Compact, raw_o, 1000u64)
+    let _ = time_render_opts(hostile_report, thrombin.Handler.Json, clean_o, 1000u64)
+    let _ = time_render_opts(hostile_report, thrombin.Handler.Json, raw_o, 1000u64)
+    let _ = time_render_opts(hostile_report, thrombin.Handler.Graphical, width_o, 1000u64)
+    let _ = time_snapshot_json_with(snapshot, 32u64, 1000u64)
+    let warm_take: Vec<thrombin.Report> = build_reports(500u64, true)
+    let _ = time_take(mut warm_take, true, 500u64)
+    let warm_miss: Vec<thrombin.Report> = build_reports(500u64, false)
+    let _ = time_take(mut warm_miss, false, 500u64)
+
+    let sanitize_clean_ns: u64 = time_sanitize(clean, renders)
+    let sanitize_hostile_ns: u64 = time_sanitize(hostile, renders)
+    let clamp_ns: u64 = time_clamp(long_text, 32u64, renders)
+    let g_on_ns: u64 = time_render_opts(hostile_report, thrombin.Handler.Graphical, clean_o, renders)
+    let g_off_ns: u64 = time_render_opts(hostile_report, thrombin.Handler.Graphical, raw_o, renders)
+    let c_on_ns: u64 = time_render_opts(hostile_report, thrombin.Handler.Compact, clean_o, renders)
+    let c_off_ns: u64 = time_render_opts(hostile_report, thrombin.Handler.Compact, raw_o, renders)
+    let j_on_ns: u64 = time_render_opts(hostile_report, thrombin.Handler.Json, clean_o, renders)
+    let j_off_ns: u64 = time_render_opts(hostile_report, thrombin.Handler.Json, raw_o, renders)
+    let wrap_ns: u64 = time_render_opts(hostile_report, thrombin.Handler.Graphical, width_o, renders)
+    let snapshot_clamped_ns: u64 = time_snapshot_json_with(snapshot, 32u64, renders)
+    let hit_reports: Vec<thrombin.Report> = build_reports(take_iters, true)
+    let miss_reports: Vec<thrombin.Report> = build_reports(take_iters, false)
+    let take_hit_ns: u64 = time_take(mut hit_reports, true, take_iters)
+    let take_miss_ns: u64 = time_take(mut miss_reports, false, take_iters)
+
     provide { std.sys.Host } {
         let h: bool = write_line("workload | iters | total_ns | ns_per_op")
         let r0: bool = emit_row("loop + black_box barrier (baseline)", cheap, barrier)
@@ -221,6 +374,19 @@ test "bench: publish ns/op table" {
         let r7: bool = emit_row("Report.render Compact", renders, compact_ns)
         let r8: bool = emit_row("Report.render Json", renders, json_ns)
         let r9: bool = emit_row("Snapshot.json", renders, snapshot_ns)
+        let r10: bool = emit_row("sanitize_text clean", renders, sanitize_clean_ns)
+        let r11: bool = emit_row("sanitize_text hostile", renders, sanitize_hostile_ns)
+        let r12: bool = emit_row("clamp_text (UTF-8, max 32)", renders, clamp_ns)
+        let r13: bool = emit_row("Report.render Graphical hostile sanitize on", renders, g_on_ns)
+        let r14: bool = emit_row("Report.render Graphical hostile sanitize off", renders, g_off_ns)
+        let r15: bool = emit_row("Report.render Compact hostile sanitize on", renders, c_on_ns)
+        let r16: bool = emit_row("Report.render Compact hostile sanitize off", renders, c_off_ns)
+        let r17: bool = emit_row("Report.render Json hostile sanitize on", renders, j_on_ns)
+        let r18: bool = emit_row("Report.render Json hostile sanitize off", renders, j_off_ns)
+        let r19: bool = emit_row("Report.render Graphical hostile width 40 wrap", renders, wrap_ns)
+        let r20: bool = emit_row("Snapshot.json_with clamp max 32", renders, snapshot_clamped_ns)
+        let r21: bool = emit_row("Report.take hit (payload decode)", take_iters, take_hit_ns)
+        let r22: bool = emit_row("Report.take miss (empty payload)", take_iters, take_miss_ns)
         assert h
         assert r0
         assert r1
@@ -232,6 +398,19 @@ test "bench: publish ns/op table" {
         assert r7
         assert r8
         assert r9
+        assert r10
+        assert r11
+        assert r12
+        assert r13
+        assert r14
+        assert r15
+        assert r16
+        assert r17
+        assert r18
+        assert r19
+        assert r20
+        assert r21
+        assert r22
     }
 }
 
@@ -247,4 +426,7 @@ test "bench: workloads produce expected values" {
     assert thrombin.Report.render(report, thrombin.Handler.Compact).contains("BENCH-001 error:")
     let snapshot: thrombin.Snapshot = thrombin.Report.snapshot(report)
     assert thrombin.Snapshot.json(snapshot) == thrombin.Report.render(report, thrombin.Handler.Json)
+    assert thrombin.sanitize_text(hostile_message()).contains("\\u001b")
+    assert thrombin.clamp_text(clamp_message(), 32u64).ends_with("...")
+    assert thrombin.Report.take<BenchError>(thrombin.Report.from<BenchError>(sample_error())) is .Some
 }
