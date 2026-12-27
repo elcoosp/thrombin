@@ -1,0 +1,250 @@
+/// Group aggregation and error-path stress tests. Owned by lane B.
+namespace thrombin
+
+@derive(Eq, Show, std.Json)
+pub enum StressError {
+    Warn { detail: str },
+    Bad { detail: str },
+    Fatal { detail: str },
+}
+
+impl thrombin.Diagnostic for StressError {
+    fn message(x: StressError) -> str {
+        match x {
+            StressError.Warn { detail } => "warn ${detail}",
+            StressError.Bad { detail } => "bad ${detail}",
+            StressError.Fatal { detail } => "fatal ${detail}",
+        }
+    }
+    fn code(x: StressError) -> str {
+        match x {
+            StressError.Warn { .. } => "STR-001",
+            StressError.Bad { .. } => "STR-002",
+            StressError.Fatal { .. } => "STR-003",
+        }
+    }
+    fn severity(x: StressError) -> thrombin.Severity {
+        match x {
+            StressError.Warn { .. } => thrombin.Severity.Warning,
+            StressError.Bad { .. } => thrombin.Severity.Error,
+            StressError.Fatal { .. } => thrombin.Severity.Critical,
+        }
+    }
+    fn help(_x: StressError) -> str {
+        ""
+    }
+    fn url(_x: StressError) -> str {
+        ""
+    }
+    fn retry(_x: StressError) -> thrombin.RetryHint {
+        thrombin.RetryHint.none()
+    }
+    fn http_status(_x: StressError) -> u16 {
+        500u16
+    }
+    fn causes(_x: StressError) -> Vec<str> {
+        []
+    }
+    fn type_name() -> str {
+        "StressError"
+    }
+}
+
+pub struct CodelessError {
+    pub detail: str,
+}
+
+impl thrombin.Diagnostic for CodelessError {
+    fn message(x: CodelessError) -> str {
+        "codeless ${x.detail}"
+    }
+    fn code(_x: CodelessError) -> str {
+        ""
+    }
+    fn severity(_x: CodelessError) -> thrombin.Severity {
+        thrombin.Severity.Debug
+    }
+    fn help(_x: CodelessError) -> str {
+        ""
+    }
+    fn url(_x: CodelessError) -> str {
+        ""
+    }
+    fn retry(_x: CodelessError) -> thrombin.RetryHint {
+        thrombin.RetryHint.none()
+    }
+    fn http_status(_x: CodelessError) -> u16 {
+        500u16
+    }
+    fn causes(_x: CodelessError) -> Vec<str> {
+        []
+    }
+    fn type_name() -> str {
+        "CodelessError"
+    }
+}
+
+priv fn stress_warn(detail: str) -> Report {
+    Report.from_meta<StressError>(StressError.Warn { detail: detail.clone() })
+}
+
+priv fn stress_bad(detail: str) -> Report {
+    Report.from_meta<StressError>(StressError.Bad { detail: detail.clone() })
+}
+
+priv fn stress_fatal(detail: str) -> Report {
+    Report.from_meta<StressError>(StressError.Fatal { detail: detail.clone() })
+}
+
+test "gate G6: an empty group has Info severity and zero exit code" {
+    let g: Group = Group.new()
+    assert Group.is_empty(g)
+    assert Group.len(g) == 0u64
+    assert Group.severity(g) == Severity.Info
+    assert Group.exit_code(g) == 0u8
+    assert Group.codes(g).len() == 0u64
+}
+
+test "gate G6: push preserves insertion order and reports the worst severity" {
+    let g: Group = Group.new()
+    Group.push(mut g, stress_warn("a"))
+    Group.push(mut g, stress_fatal("b"))
+    Group.push(mut g, stress_bad("c"))
+    assert Group.len(g) == 3u64
+    assert !Group.is_empty(g)
+    assert Group.severity(g) == Severity.Critical
+    assert Group.exit_code(g) == 2u8
+    let codes: Vec<str> = Group.codes(g)
+    assert codes.len() == 3u64
+    assert codes[0u64] == "STR-001"
+    assert codes[1u64] == "STR-003"
+    assert codes[2u64] == "STR-002"
+    assert Report.message(g.errors[0u64]) == "warn a"
+    assert Report.message(g.errors[1u64]) == "fatal b"
+    assert Report.message(g.errors[2u64]) == "bad c"
+}
+
+test "gate G6: group severity and exit code follow the maximum weight" {
+    let g: Group = Group.new()
+    Group.push(mut g, stress_warn("only warning"))
+    assert Group.severity(g) == Severity.Warning
+    assert Group.exit_code(g) == 0u8
+    Group.push(mut g, stress_bad("then error"))
+    assert Group.severity(g) == Severity.Error
+    assert Group.exit_code(g) == 1u8
+    let d: Group = Group.new()
+    Group.push(mut d, Report.from_meta<CodelessError>(CodelessError { detail: "dbg" }))
+    assert Group.severity(d) == Severity.Info
+    assert Group.exit_code(d) == 0u8
+}
+
+test "gate G6: codes skips reports without a code and keeps order" {
+    let g: Group = Group.new()
+    Group.push(mut g, Report.from_message("plain"))
+    Group.push(mut g, Report.from_meta<CodelessError>(CodelessError { detail: "x" }))
+    Group.push(mut g, stress_warn("w"))
+    Group.push(mut g, stress_fatal("f"))
+    let codes: Vec<str> = Group.codes(g)
+    assert codes.len() == 2u64
+    assert codes[0u64] == "STR-001"
+    assert codes[1u64] == "STR-003"
+}
+
+test "gate G6: merge appends the other group in order" {
+    let a: Group = Group.new()
+    Group.push(mut a, stress_warn("first"))
+    let b: Group = Group.new()
+    Group.push(mut b, stress_fatal("second"))
+    Group.push(mut b, stress_bad("third"))
+    Group.merge(mut a, move b)
+    assert Group.len(a) == 3u64
+    assert Group.severity(a) == Severity.Critical
+    let codes: Vec<str> = Group.codes(a)
+    assert codes[0u64] == "STR-001"
+    assert codes[1u64] == "STR-003"
+    assert codes[2u64] == "STR-002"
+    assert Report.message(a.errors[0u64]) == "warn first"
+    assert Report.message(a.errors[2u64]) == "bad third"
+}
+
+test "gate G6: merging an empty group keeps the receiver intact" {
+    let a: Group = Group.new()
+    Group.push(mut a, stress_bad("kept"))
+    let empty: Group = Group.new()
+    Group.merge(mut a, move empty)
+    assert Group.len(a) == 1u64
+    assert Group.severity(a) == Severity.Error
+    assert Group.codes(a)[0u64] == "STR-002"
+}
+
+test "gate G6: a hundred reports in a group keep deterministic order" {
+    let g: Group = Group.new()
+    for i in 0u64..100u64 {
+        let r: Report = Report.from_message("error ${i}").note("n${i}")
+        Group.push(mut g, move r)
+    }
+    assert Group.len(g) == 100u64
+    assert Group.severity(g) == Severity.Error
+    assert Group.exit_code(g) == 1u8
+    assert Report.message(g.errors[0u64]) == "error 0"
+    assert Report.message(g.errors[99u64]) == "error 99"
+    assert Report.notes(g.errors[42u64])[0u64] == "n42"
+    assert Group.codes(g).len() == 0u64
+}
+
+test "gate G6: two identical groups build identical code sequences" {
+    let a: Group = Group.new()
+    let b: Group = Group.new()
+    for i in 0u64..100u64 {
+        let kind: u64 = i % 3u64
+        if kind == 0u64 {
+            Group.push(mut a, stress_warn("${i}"))
+            Group.push(mut b, stress_warn("${i}"))
+        } else if kind == 1u64 {
+            Group.push(mut a, stress_fatal("${i}"))
+            Group.push(mut b, stress_fatal("${i}"))
+        } else {
+            Group.push(mut a, stress_bad("${i}"))
+            Group.push(mut b, stress_bad("${i}"))
+        }
+    }
+    let ca: Vec<str> = Group.codes(a)
+    let cb: Vec<str> = Group.codes(b)
+    assert ca.len() == 100u64
+    assert ca == cb
+    assert Group.severity(a) == Group.severity(b)
+    assert Report.message(a.errors[50u64]) == Report.message(b.errors[50u64])
+}
+
+test "gate G6: a thousand chained contexts stay ordered and intact" {
+    let r: Report = Report.from_message("root")
+    for i in 0u64..1000u64 {
+        r = Report.ctx(move r, "ctx ${i}")
+    }
+    let frames: Vec<Frame> = Report.context(r)
+    assert frames.len() == 1000u64
+    assert frames[0u64].message == "ctx 999"
+    assert frames[500u64].message == "ctx 499"
+    assert frames[999u64].message == "ctx 0"
+    assert Report.kind(r) == ""
+    assert !Site.is_known(Report.site(r))
+    assert Report.attachments(r).len() == 0u64
+}
+
+test "gate G6: a thousand context-and-attachment steps keep flattening order" {
+    let r: Report = Report.from_message("root").with("top", "t")
+    for i in 0u64..1000u64 {
+        r = Report.ctx_at(move r, Site.at("f.blood", 1u32, 1u32), "ctx ${i}")
+        r = Report.with(move r, "k${i}", "v${i}")
+    }
+    let atts: Vec<Attachment> = Report.attachments(r)
+    assert atts.len() == 1001u64
+    assert atts[0u64].key == "top"
+    assert atts[1u64].key == "k999"
+    assert atts[1000u64].key == "k0"
+    let frames: Vec<Frame> = Report.context(r)
+    assert frames[0u64].message == "ctx 999"
+    assert frames[999u64].message == "ctx 0"
+    assert Report.site(r).file == "f.blood"
+    assert Report.site(r).line == 1u32
+}
