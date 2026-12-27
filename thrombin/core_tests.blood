@@ -135,3 +135,18 @@ test "gate G0: Diagnostic trait methods are callable through the trait" {
     assert thrombin.Diagnostic.causes(d).len() == 1u64
     assert thrombin.Diagnostic.type_name<ManualDiag>() == "ManualDiag"
 }
+
+test "gate G0: sanitize_text escapes C0 controls, DEL and C1 controls" {
+    assert sanitize_text("a\x1b[31mred\x00") == "a\\u001b[31mred\\u0000"
+    assert sanitize_text("x\x7fy") == "x\\u007fy"
+    assert sanitize_text("\u{0085}next") == "\\u0085next"
+    assert sanitize_text("plain utf8 é") == "plain utf8 é"
+}
+
+test "gate G0: clamp_text keeps UTF-8 boundaries and appends an ellipsis" {
+    assert clamp_text("abcdef", 4u64) == "a..."
+    assert clamp_text("abcdef", 0u64) == "abcdef"
+    assert clamp_text("abcdef", 6u64) == "abcdef"
+    assert clamp_text("ééé", 5u64) == "é..."
+    assert clamp_text("abc", 2u64) == "ab"
+}

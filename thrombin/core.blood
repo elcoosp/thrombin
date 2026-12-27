@@ -208,3 +208,58 @@ pub struct ErrorAttrs {
     ],
 )
 pub trait Error {}
+
+priv fn push_hex_nibble(mut out: str, b: u8) -> () {
+    let hex: str = "0123456789abcdef"
+    let idx: u64 = b.to_u64()
+    std.text.push(mut out, hex[idx..idx + 1u64])
+}
+
+/// Escape control bytes (C0, DEL, C1) as `\u00XX` so untrusted text is safe in a terminal or log.
+pub fn sanitize_text(s: str) -> str {
+    let n: u64 = s.len()
+    let out: str = ""
+    let start: u64 = 0u64
+    let i: u64 = 0u64
+    while i < n {
+        let b: u8 = std.text.byte(s, i)
+        let c1: bool = b == 194u8 && i + 1u64 < n && std.text.byte(s, i + 1u64) >= 128u8 && std.text.byte(s, i + 1u64) <= 159u8
+        if b < 32u8 || b == 127u8 || c1 {
+            if i > start {
+                std.text.push(mut out, s[start..i])
+            }
+            std.text.push(mut out, "\\u00")
+            if c1 {
+                let cp: u8 = std.text.byte(s, i + 1u64)
+                push_hex_nibble(mut out, cp / 16u8)
+                push_hex_nibble(mut out, cp % 16u8)
+                i = i + 2u64
+            } else {
+                push_hex_nibble(mut out, b / 16u8)
+                push_hex_nibble(mut out, b % 16u8)
+                i = i + 1u64
+            }
+            start = i
+        } else {
+            i = i + 1u64
+        }
+    }
+    if n > start {
+        std.text.push(mut out, s[start..n])
+    }
+    out
+}
+
+/// Truncate `s` to at most `max` bytes on a UTF-8 boundary, appending `...` when cut.
+/// `max == 0` means no limit.
+pub fn clamp_text(s: str, max: u64) -> str {
+    if max == 0u64 || s.len() <= max {
+        return s.clone()
+    }
+    if max <= 3u64 {
+        let cut: u64 = s.floor_char_boundary(max)
+        return s[0..cut].clone()
+    }
+    let keep: u64 = s.floor_char_boundary(max - 3u64)
+    "${s[0..keep]}..."
+}
