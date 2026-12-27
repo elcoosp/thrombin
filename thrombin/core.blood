@@ -130,9 +130,9 @@ pub fn Site.is_known(s: Site) -> bool {
 pub fn Site.render(s: Site) -> str {
     if !s.file.is_empty() {
         if s.line > 0u32 {
-            std.text.join(["$s.file:$s.line:$s.col"], "")
+            "${s.file}:${s.line}:${s.col}"
         } else {
-            s.file
+            s.file.clone()
         }
     } else if s.id != 0u64 {
         "site#${s.id}"
