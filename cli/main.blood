@@ -1,6 +1,109 @@
 /// `thrombin explain CODE` CLI. Owned by lane D.
 namespace thrombin.cli
 
-pub fn main() -> u8 {
-    0u8
+priv fn usage_text() -> str {
+    "usage: thrombin explain <CODE> | thrombin explain --list"
+}
+
+priv fn built_in() -> thrombin.ExplainRegistry {
+    let reg: thrombin.ExplainRegistry = thrombin.ExplainRegistry.new()
+    thrombin.ExplainRegistry.add(mut reg, thrombin.ExplainEntry {
+        code: "THR-001",
+        title: "Retry exhausted",
+        summary: "An operation exhausted its retry budget before succeeding.",
+        help: "Increase max_attempts or backoff_ms, or check the downstream service.",
+        url: "https://example.dev/thrombin/errors/THR-001",
+    })
+    thrombin.ExplainRegistry.add(mut reg, thrombin.ExplainEntry {
+        code: "THR-002",
+        title: "Unknown error code",
+        summary: "The error code is not present in the explanation registry.",
+        help: "Check the code spelling or the registry passed to `explain`.",
+        url: "https://example.dev/thrombin/errors/THR-002",
+    })
+    thrombin.ExplainRegistry.add(mut reg, thrombin.ExplainEntry {
+        code: "THR-003",
+        title: "Invalid attribute",
+        summary: "A @thrombin.Error attribute was given a malformed or unsupported value.",
+        help: "Check the attribute name and its value against the documented grammar.",
+        url: "https://example.dev/thrombin/errors/THR-003",
+    })
+    reg
+}
+
+priv fn built_in_codes() -> Vec<str> {
+    ["THR-001", "THR-002", "THR-003"]
+}
+
+priv fn write_raw(text: str) -> bool needs { std.sys.Stdio } {
+    std.sys.Stdio.write_out(text) catch {
+        std.sys.IoError { .. } => return false,
+    }
+    true
+}
+
+priv fn write_line(text: str) -> bool needs { std.sys.Stdio } {
+    write_raw("${text}\n")
+}
+
+priv fn write_block(text: str) -> bool needs { std.sys.Stdio } {
+    if std.text.len(text) == 0u64 {
+        return true
+    }
+    if std.text.ends_with(text, "\n") {
+        write_raw(text)
+    } else {
+        write_line(text)
+    }
+}
+
+priv fn print_usage() -> bool needs { std.sys.Stdio } {
+    write_line(usage_text())
+}
+
+priv fn list_codes(reg: thrombin.ExplainRegistry) -> bool needs { std.sys.Stdio } {
+    for code in built_in_codes() {
+        let found: Option<thrombin.ExplainEntry> = thrombin.ExplainRegistry.find(reg, code)
+        if found is .Some(e) {
+            if !write_line("${e.code}  ${e.title}") {
+                return false
+            }
+        } else {
+            if !write_line(code) {
+                return false
+            }
+        }
+    }
+    true
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
+    let args: Vec<str> = std.os.args()
+    if args.len() == 0u64 {
+        let _ = print_usage()
+        return 1u8
+    }
+    let cmd: str = args[0u64].clone()
+    if cmd != "explain" || args.len() < 2u64 || args.len() > 2u64 {
+        let _ = print_usage()
+        return 1u8
+    }
+    let arg: str = args[1u64].clone()
+    let reg: thrombin.ExplainRegistry = built_in()
+    if arg == "--list" {
+        if !list_codes(reg) {
+            return 1u8
+        }
+        return 0u8
+    }
+    let found: Option<thrombin.ExplainEntry> = thrombin.ExplainRegistry.find(reg, arg)
+    if found is .None {
+        let _ = write_line("unknown error code: ${arg}")
+        return 2u8
+    }
+    let text: str = thrombin.ExplainRegistry.render(reg, arg)
+    if !write_block(text) {
+        return 1u8
+    }
+    return 0u8
 }

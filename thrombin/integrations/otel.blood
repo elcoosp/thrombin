@@ -11,9 +11,92 @@ pub fn Severity.otel_number(s: Severity) -> u8 {
     }
 }
 
+priv fn integrations_json_escape(s: str) -> str {
+    let b: std.text.Builder = std.text.Builder.new()
+    let n: u64 = std.text.len(s)
+    let i: u64 = 0u64
+    while i < n {
+        let d: std.text.Decoded = std.text.decode_char(s, i)
+        let cp: u32 = d.c
+        if cp == 34u32 {
+            std.text.Builder.push_str(mut b, "\\\"")
+        } else if cp == 92u32 {
+            std.text.Builder.push_str(mut b, "\\\\")
+        } else if cp == 10u32 {
+            std.text.Builder.push_str(mut b, "\\n")
+        } else if cp == 13u32 {
+            std.text.Builder.push_str(mut b, "\\r")
+        } else if cp == 9u32 {
+            std.text.Builder.push_str(mut b, "\\t")
+        } else if cp == 8u32 {
+            std.text.Builder.push_str(mut b, "\\b")
+        } else if cp == 12u32 {
+            std.text.Builder.push_str(mut b, "\\f")
+        } else if cp < 32u32 {
+            std.text.Builder.push_str(mut b, "\\u00")
+            std.text.Builder.push_str(mut b, std.text.fmt_hex_u64(cp.to_u64(), 2u64))
+        } else {
+            let _ = std.text.Builder.push_scalar(mut b, cp)
+        }
+        i = i + d.len
+    }
+    std.text.Builder.finish(move b)
+}
+
+priv fn integrations_push_json_str(mut b: std.text.Builder, s: str) -> () {
+    std.text.Builder.push_str(mut b, "\"")
+    std.text.Builder.push_str(mut b, integrations_json_escape(s))
+    std.text.Builder.push_str(mut b, "\"")
+}
+
 pub fn Report.otel(r: Report, trace_id: str, span_id: str) -> str {
-    let _ = r
-    let _ = trace_id
-    let _ = span_id
-    ""
+    let b: std.text.Builder = std.text.Builder.new()
+    let sev: Severity = r.severity
+    std.text.Builder.push_str(mut b, "{\"severity_number\":")
+    std.text.Builder.push_u64(mut b, Severity.otel_number(sev).to_u64())
+    std.text.Builder.push_str(mut b, ",\"severity_text\":")
+    integrations_push_json_str(mut b, Severity.as_str(sev))
+    std.text.Builder.push_str(mut b, ",\"body\":")
+    integrations_push_json_str(mut b, r.message)
+    std.text.Builder.push_str(mut b, ",\"trace_id\":")
+    integrations_push_json_str(mut b, trace_id)
+    std.text.Builder.push_str(mut b, ",\"span_id\":")
+    integrations_push_json_str(mut b, span_id)
+    std.text.Builder.push_str(mut b, ",\"attributes\":{\"code\":")
+    integrations_push_json_str(mut b, r.code)
+    std.text.Builder.push_str(mut b, ",\"kind\":")
+    integrations_push_json_str(mut b, r.kind)
+    std.text.Builder.push_str(mut b, ",\"help\":")
+    integrations_push_json_str(mut b, r.help)
+    std.text.Builder.push_str(mut b, ",\"url\":")
+    integrations_push_json_str(mut b, r.url)
+    std.text.Builder.push_str(mut b, ",\"causes\":[")
+    let i: u64 = 0u64
+    for c in r.causes {
+        if i > 0u64 {
+            std.text.Builder.push_str(mut b, ",")
+        }
+        integrations_push_json_str(mut b, c)
+        i = i + 1u64
+    }
+    std.text.Builder.push_str(mut b, "],\"context\":")
+    std.text.Builder.push_u64(mut b, r.frames.len())
+    std.text.Builder.push_str(mut b, ",\"payload\":")
+    if std.text.len(r.payload) == 0u64 {
+        std.text.Builder.push_str(mut b, "{}")
+    } else {
+        std.text.Builder.push_str(mut b, r.payload)
+    }
+    std.text.Builder.push_str(mut b, ",\"retry\":{\"retryable\":")
+    if r.retry.retryable {
+        std.text.Builder.push_str(mut b, "true")
+    } else {
+        std.text.Builder.push_str(mut b, "false")
+    }
+    std.text.Builder.push_str(mut b, ",\"backoff_ms\":")
+    std.text.Builder.push_u64(mut b, r.retry.backoff_ms)
+    std.text.Builder.push_str(mut b, ",\"max_attempts\":")
+    std.text.Builder.push_u64(mut b, r.retry.max_attempts.to_u64())
+    std.text.Builder.push_str(mut b, "}}}")
+    std.text.Builder.finish(move b)
 }

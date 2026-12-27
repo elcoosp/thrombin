@@ -10,5 +10,5 @@ pub fn Report.http_json(r: Report) -> str {
 }
 
 pub fn Report.http_text(r: Report) -> str {
-    Report.render(r, Handler.Graphical)
+    Report.render_with(r, Handler.Graphical, RenderOptions.plain())
 }

@@ -1,0 +1,311 @@
+/// Integration adapter tests. Owned by lane D.
+namespace thrombin
+
+@derive(thrombin.Error, std.Json)
+@thrombin.Error(code: "THR-000", help: "check the input", url: "https://example.dev/thr", severity: "error", http: 500)
+pub enum IntegError {
+    @thrombin.Error(error: "missing {path}", code: "THR-001", severity: "warning", http: 400)
+    Missing { path: str },
+
+    @thrombin.Error(error: "fatal {detail}", code: "THR-010", severity: "critical", http: 503, retryable: true, backoff_ms: 250, max_attempts: 4)
+    Fatal { detail: str },
+}
+
+@derive(Copy, thrombin.Error, std.Json)
+pub enum IntegUsageError {
+    @thrombin.Error(error: "bad arguments", code: "USAGE-1", http: 500)
+    Bad,
+}
+
+@derive(Eq, Show)
+priv struct ItgLogEntry {
+    priv level: std.log.Level,
+    priv target: str,
+    priv msg: str,
+    priv field_count: u64,
+}
+
+priv struct ItgLogState {
+    priv entries: Vec<ItgLogEntry>,
+}
+
+priv service ItgLogBufCtrl {
+    fn drain() -> Vec<ItgLogEntry>
+}
+
+priv layer ItgLogBuf: std.Log, ItgLogBufCtrl {
+    let state: std.sync.Mutex<ItgLogState> = std.sync.Mutex.new<ItgLogState>(ItgLogState {
+        entries: Vec.new<ItgLogEntry>(),
+    })
+
+    fn enabled(_level: std.log.Level, _target: str) -> bool {
+        true
+    }
+
+    fn emit(level: std.log.Level, target: str, _ctx: Option<std.log.SpanContext>, msg: str, fields: [std.log.Field]) {
+        let entry: ItgLogEntry = ItgLogEntry {
+            level: level,
+            target: target.clone(),
+            msg: msg.clone(),
+            field_count: fields.len(),
+        }
+        state.with(|mut st: ItgLogState| -> () { st.entries.push(move entry) })
+    }
+
+    fn begin_span(_level: std.log.Level, _target: str, _parent: Option<std.log.SpanContext>, _name: str, _fields: [std.log.Field]) -> Option<std.log.SpanOpen> {
+        Option.None
+    }
+
+    fn end_span(move open: std.log.SpanOpen, _status: std.log.SpanStatus, _fields: [std.log.Field]) {
+        let _ = std.log.SpanOpen.into_parts(move open)
+    }
+
+    fn drain() -> Vec<ItgLogEntry> {
+        state.with(|mut st: ItgLogState| -> Vec<ItgLogEntry> {
+            let out: Vec<ItgLogEntry> = st.entries.clone()
+            st.entries.clear()
+            out
+        })
+    }
+}
+
+priv fn itg_field_str_match(f: std.log.Field, key: str, want: str) -> bool {
+    match f {
+        .Str(k, v) => k == key && v == want,
+        .Int(_k, _v) => false,
+        .Uint(_k, _v) => false,
+        .Float(_k, _v) => false,
+        .Bool(_k, _v) => false,
+    }
+}
+
+priv fn itg_has_str(fields: Vec<std.log.Field>, key: str, want: str) -> bool {
+    for f in fields {
+        if itg_field_str_match(f, key, want) {
+            return true
+        }
+    }
+    false
+}
+
+priv fn itg_field_uint_match(f: std.log.Field, key: str, want: u64) -> bool {
+    match f {
+        .Str(_k, _v) => false,
+        .Int(_k, _v) => false,
+        .Uint(k, v) => k == key && v == want,
+        .Float(_k, _v) => false,
+        .Bool(_k, _v) => false,
+    }
+}
+
+priv fn itg_has_uint(fields: Vec<std.log.Field>, key: str, want: u64) -> bool {
+    for f in fields {
+        if itg_field_uint_match(f, key, want) {
+            return true
+        }
+    }
+    false
+}
+
+priv fn itg_env_missing(_name: str) -> Option<str> {
+    .None
+}
+
+priv fn itg_env_off(name: str) -> Option<str> {
+    if name == "THROMBIN_SITE" {
+        .Some("0")
+    } else if name == "THROMBIN_BACKTRACE" {
+        .Some("false")
+    } else {
+        .None
+    }
+}
+
+priv fn itg_env_on(name: str) -> Option<str> {
+    if name == "THROMBIN_SITE" {
+        .Some("1")
+    } else if name == "THROMBIN_BACKTRACE" {
+        .Some("true")
+    } else {
+        .None
+    }
+}
+
+test "gate G4: Severity.to_log maps every severity to a std.log level" {
+    assert Severity.to_log(Severity.Debug) == std.log.Level.Debug
+    assert Severity.to_log(Severity.Info) == std.log.Level.Info
+    assert Severity.to_log(Severity.Warning) == std.log.Level.Warn
+    assert Severity.to_log(Severity.Error) == std.log.Level.Error
+    assert Severity.to_log(Severity.Critical) == std.log.Level.Error
+}
+
+test "gate G4: Severity.otel_number maps to OTLP severity numbers" {
+    assert Severity.otel_number(Severity.Debug) == 5u8
+    assert Severity.otel_number(Severity.Info) == 9u8
+    assert Severity.otel_number(Severity.Warning) == 13u8
+    assert Severity.otel_number(Severity.Error) == 17u8
+    assert Severity.otel_number(Severity.Critical) == 21u8
+}
+
+test "gate G4: Report.log_level follows the report severity" {
+    let warn: Report = Report.from<IntegError>(IntegError.Missing { path: "/etc/app.toml" })
+    assert Report.log_level(warn) == std.log.Level.Warn
+    let critical: Report = Report.from<IntegError>(IntegError.Fatal { detail: "boom" })
+    assert Report.log_level(critical) == std.log.Level.Error
+}
+
+test "gate G4: Report.log_fields carries code, severity, kind, counts and message" {
+    let r: Report = Report.from<IntegError>(IntegError.Missing { path: "/etc/app.toml" })
+    r = Report.ctx(move r, "loading")
+    let fields: Vec<std.log.Field> = Report.log_fields(r)
+    assert fields.len() == 6u64
+    assert itg_has_str(fields, "code", "THR-001")
+    assert itg_has_str(fields, "severity", "warning")
+    assert itg_has_str(fields, "kind", "IntegError")
+    assert itg_has_uint(fields, "causes", 0u64)
+    assert itg_has_uint(fields, "context", 1u64)
+    assert itg_has_str(fields, "error", "missing /etc/app.toml")
+}
+
+test "gate G4: Report.log emits at the derived level with message and fields" {
+    let r: Report = Report.from<IntegError>(IntegError.Fatal { detail: "boom" })
+    let entries: Vec<ItgLogEntry> = provide { ItgLogBuf } {
+        Report.log(r)
+        ItgLogBufCtrl.drain()
+    }
+    assert entries.len() == 1u64
+    assert entries[0u64].level == std.log.Level.Error
+    assert entries[0u64].target == "thrombin"
+    assert entries[0u64].msg == "fatal boom"
+    assert entries[0u64].field_count == 6u64
+}
+
+test "gate G4: Report.otel emits a JSON record with severity, trace, span and attributes" {
+    let r: Report = Report.from<IntegError>(IntegError.Missing { path: "/etc/app.toml" })
+    let out: str = Report.otel(r, "0123456789abcdef0123456789abcdef", "0123456789abcdef")
+    assert std.text.contains(out, "\"severity_number\":13")
+    assert std.text.contains(out, "\"severity_text\":\"warning\"")
+    assert std.text.contains(out, "\"body\":\"missing /etc/app.toml\"")
+    assert std.text.contains(out, "\"trace_id\":\"0123456789abcdef0123456789abcdef\"")
+    assert std.text.contains(out, "\"span_id\":\"0123456789abcdef\"")
+    assert std.text.contains(out, "\"code\":\"THR-001\"")
+    assert std.text.contains(out, "\"kind\":\"IntegError\"")
+    assert std.text.contains(out, "\"help\":\"check the input\"")
+    assert std.text.contains(out, "\"url\":\"https://example.dev/thr\"")
+}
+
+test "gate G4: Report.otel escapes quotes and control characters in strings" {
+    let r: Report = Report.from_message("say \"hi\"\nline")
+    let out: str = Report.otel(r, "t", "s")
+    assert std.text.contains(out, "\"body\":\"say \\\"hi\\\"\\nline\"")
+}
+
+test "gate G4: Report.status follows the report http status" {
+    let r: Report = Report.from<IntegError>(IntegError.Missing { path: "/etc/app.toml" })
+    assert Report.status(r) == 400u16
+    assert Report.status(Report.from_message("boom")) == 500u16
+}
+
+test "gate G4: Report.http_text renders the plain graphical view" {
+    let r: Report = Report.from<IntegError>(IntegError.Missing { path: "/etc/app.toml" })
+    let out: str = Report.http_text(r)
+    assert !out.is_empty()
+    assert std.text.contains(out, "missing /etc/app.toml")
+}
+
+test "gate G4: Report.http_json renders the JSON error body" {
+    let r: Report = Report.from<IntegError>(IntegError.Missing { path: "/etc/app.toml" })
+    let out: str = Report.http_json(r)
+    assert !out.is_empty()
+    assert std.text.contains(out, "\"error\"")
+}
+
+test "gate G4: Report.jsonrpc_code maps invalid input to -32602 and others to -32603" {
+    let missing: Report = Report.from<IntegError>(IntegError.Missing { path: "/etc/app.toml" })
+    assert Report.jsonrpc_code(missing) == -32602i64
+    let fatal: Report = Report.from<IntegError>(IntegError.Fatal { detail: "boom" })
+    assert Report.jsonrpc_code(fatal) == -32603i64
+    let plain: Report = Report.from_message("boom")
+    assert Report.jsonrpc_code(plain) == -32603i64
+    let usage: Report = Report.from<IntegUsageError>(IntegUsageError.Bad)
+    assert Report.jsonrpc_code(usage) == -32602i64
+}
+
+test "gate G4: Report.jsonrpc builds the JSON-RPC 2.0 error envelope" {
+    let r: Report = Report.from<IntegError>(IntegError.Missing { path: "x" })
+    let out: str = Report.jsonrpc(move r, "\"abc\"")
+    assert std.text.contains(out, "\"jsonrpc\":\"2.0\"")
+    assert std.text.contains(out, "\"id\":\"abc\"")
+    assert std.text.contains(out, "\"code\":-32602")
+    assert std.text.contains(out, "\"message\":\"missing x\"")
+}
+
+test "gate G4: Report.jsonrpc nests the Json report under data" {
+    let r: Report = Report.from<IntegError>(IntegError.Missing { path: "x" })
+    let out: str = Report.jsonrpc(move r, "1")
+    assert std.text.contains(out, "\"data\":{\"error\":{")
+}
+
+test "gate G4: Report.jsonrpc passes the id token through verbatim" {
+    let r: Report = Report.from_message("boom")
+    let out: str = Report.jsonrpc(move r, "null")
+    assert std.text.contains(out, "\"id\":null")
+}
+
+test "gate G4: Report.github delegates to the Github renderer" {
+    let r: Report = Report.from<IntegError>(IntegError.Missing { path: "/etc/app.toml" })
+    assert Report.github(r) == Report.render(r, Handler.Github)
+}
+
+test "gate G4: Report.github produces a workflow annotation" {
+    let r: Report = Report.from<IntegError>(IntegError.Missing { path: "/etc/app.toml" })
+    let out: str = Report.github(r)
+    assert !out.is_empty()
+    assert std.text.contains(out, "::warning")
+}
+
+test "gate G4: Capture.from_env keeps defaults when variables are missing" {
+    let c: Capture = Capture.from_env(itg_env_missing)
+    assert c.site
+    assert !c.backtrace
+}
+
+test "gate G4: Capture.from_env treats 0 and false as off" {
+    let c: Capture = Capture.from_env(itg_env_off)
+    assert !c.site
+    assert !c.backtrace
+}
+
+test "gate G4: Capture.from_env treats other values as on" {
+    let c: Capture = Capture.from_env(itg_env_on)
+    assert c.site
+    assert c.backtrace
+}
+
+test "gate G4: Report.bt appends explicit frames in order" {
+    let r: Report = Report.from_message("boom")
+    r = Report.bt(move r, "first")
+    r = Report.bt(move r, "second")
+    let frames: Vec<str> = Report.frames(r)
+    assert frames.len() == 2u64
+    assert frames[0u64] == "first"
+    assert frames[1u64] == "second"
+}
+
+test "gate G4: Report.ctx_with records context and appends a frame marker when backtrace is on" {
+    let r: Report = Report.from_message("boom")
+    r = Report.ctx_at(move r, Site.at("app.blood", 3u32, 4u32), "outer")
+    r = Report.ctx_with(move r, "inner", Capture { site: true, backtrace: true })
+    let context: Vec<Frame> = Report.context(r)
+    assert context.len() == 2u64
+    let frames: Vec<str> = Report.frames(r)
+    assert frames.len() == 1u64
+    assert frames[0u64] == "frame@app.blood:3:4"
+}
+
+test "gate G4: Report.ctx_with leaves frames empty when backtrace is off" {
+    let r: Report = Report.from_message("boom")
+    r = Report.ctx_with(move r, "inner", Capture { site: true, backtrace: false })
+    assert Report.context(r).len() == 1u64
+    assert Report.frames(r).len() == 0u64
+}
