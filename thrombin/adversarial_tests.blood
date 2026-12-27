@@ -1,0 +1,594 @@
+/// Cross-cutting adversarial gate tests (G7-G8): hostile bytes, breakout attempts,
+/// option extremes and a deterministic pseudo-fuzz loop. Owned by lane M.
+namespace thrombin
+
+@derive(Copy, Eq, thrombin.Error, std.Json)
+@thrombin.Error(error: "cause {n}\x1b[0m\x00\r end", code: "ADVC-1", severity: "warning")
+pub struct AdvHostileCause {
+    pub n: u64,
+}
+
+@derive(thrombin.Error, std.Json)
+@thrombin.Error(help: "adv help\x1b[31m", url: "https://example.dev/\x07")
+pub enum AdvHostile {
+    @thrombin.Error(error: "bad {detail} \x1b[31m % , : end", code: "ADV,1:2%3\n4")
+    Bad {
+        detail: str,
+        @thrombin.Error(source: true)
+        pub cause: AdvHostileCause,
+    },
+    @thrombin.Error(error: "plain {detail}")
+    Plain { detail: str },
+}
+
+@derive(thrombin.Error, Eq, std.Json)
+@thrombin.Error(error: "gate8 {detail}", code: "G8-1")
+pub struct AdvTakeErr {
+    pub detail: str,
+}
+
+@derive(Copy, Eq, thrombin.Error, std.Json)
+@thrombin.Error(error: "other {n}", code: "G8-2")
+pub struct AdvOtherErr {
+    pub n: u64,
+}
+
+@derive(Copy, Eq, thrombin.Error, std.Json)
+@thrombin.Error(error: "retryable", code: "G8-R", retryable: true, backoff_ms: 250, max_attempts: 4)
+pub struct AdvRetryErr {
+    pub n: u64,
+}
+
+/// True when `s` carries any C0, DEL or C1 byte; renderer-added LF may be allowed.
+priv fn adv_has_raw_control(s: str, allow_lf: bool) -> bool {
+    let n: u64 = s.len()
+    let i: u64 = 0u64
+    while i < n {
+        let b: u8 = std.text.byte(s, i)
+        if b == 10u8 && allow_lf {
+            i = i + 1u64
+            continue
+        }
+        if b < 32u8 || b == 127u8 {
+            return true
+        }
+        if b == 194u8 && i + 1u64 < n {
+            let b2: u8 = std.text.byte(s, i + 1u64)
+            if b2 >= 128u8 && b2 <= 159u8 {
+                return true
+            }
+        }
+        i = i + 1u64
+    }
+    false
+}
+
+priv fn adv_has_raw_byte(s: str) -> bool {
+    let n: u64 = s.len()
+    let i: u64 = 0u64
+    while i < n {
+        let b: u8 = std.text.byte(s, i)
+        if b < 32u8 {
+            return true
+        }
+        i = i + 1u64
+    }
+    false
+}
+
+priv fn adv_json_ok(text: str) -> bool {
+    try {
+        let _ = std.json.Doc.parse(text)?
+        true
+    } catch {
+        std.json.Bad => false,
+    }
+}
+
+priv fn adv_report_with_payload(kind: str, payload: str) -> Report {
+    Report {
+        kind: kind.clone(),
+        message: "",
+        code: "",
+        severity: Severity.Error,
+        help: "",
+        url: "",
+        retry: RetryHint.none(),
+        http: 500u16,
+        causes: [],
+        frames: [],
+        attachments: [],
+        notes: [],
+        payload: payload.clone(),
+        bt: [],
+    }
+}
+
+priv fn adv_report_with_retry(h: RetryHint) -> Report {
+    Report {
+        kind: "",
+        message: "retry test",
+        code: "",
+        severity: Severity.Error,
+        help: "",
+        url: "",
+        retry: h,
+        http: 500u16,
+        causes: [],
+        frames: [],
+        attachments: [],
+        notes: [],
+        payload: "",
+        bt: [],
+    }
+}
+
+priv fn adv_hostile_report() -> Report {
+    let r: Report = Report.from<AdvHostile>(AdvHostile.Bad {
+        detail: "payload\x1b[0m\x00\r\n",
+        cause: AdvHostileCause { n: 3u64 },
+    })
+    r = Report.ctx_at(move r, Site.at("src/a\x1b[31m/b\x00.blood", 7u32, 2u32), "ctx\x07\x1b[1m")
+    r = Report.with(move r, "key\x1b", "value\x00\r")
+    r = Report.note(move r, "note\x1b[0m\x00")
+    r = Report.bt(move r, "frame\x1b[31m")
+    r
+}
+
+priv fn adv_long_text(n: u64) -> str {
+    let s: str = ""
+    let i: u64 = 0u64
+    while i < n {
+        s.push("é")
+        i = i + 1u64
+    }
+    s.push("\x1b[31m")
+    s
+}
+
+priv fn adv_lcg_next(state: u64) -> u64 {
+    (state * 1103515245u64 + 12345u64) % 2147483648u64
+}
+
+priv fn adv_alphabet() -> Vec<str> {
+    let a: Vec<str> = []
+    a.push("a")
+    a.push("Z")
+    a.push("0")
+    a.push("\"")
+    a.push("\\")
+    a.push("%")
+    a.push(",")
+    a.push(":")
+    a.push(" ")
+    a.push("{")
+    a.push("}")
+    a.push("/")
+    a.push("\x1b")
+    a.push("\x00")
+    a.push("\r")
+    a.push("\n")
+    a.push("\t")
+    a.push("\x7f")
+    a.push("é")
+    a.push("α")
+    a.push("😀")
+    a.push("\u{85}")
+    a
+}
+
+test "gate G8: control bytes in derived template help url causes and site are escaped in text handlers" {
+    let o: RenderOptions = RenderOptions { backtrace: true, ..RenderOptions.default() }
+    let r: Report = adv_hostile_report()
+    let g: str = Report.render_with(r, Handler.Graphical, o)
+    assert !adv_has_raw_control(g, true)
+    assert g.contains("\\u001b[31m")
+    assert g.contains("\\u0000")
+    assert g.contains("\\u000d")
+    assert g.contains("\\u000a")
+    assert g.contains("help: adv help\\u001b[31m")
+    assert g.contains("see: https://example.dev/\\u0007")
+    assert g.contains("caused by:")
+    assert g.contains("cause 3\\u001b[0m\\u0000\\u000d end")
+    assert g.contains("frame\\u001b[31m")
+    let c: str = Report.render_with(r, Handler.Compact, o)
+    assert !adv_has_raw_control(c, true)
+    assert c.contains("\\u001b[31m")
+    assert c.contains("\\u0000")
+    assert c.contains("\\u000d")
+    assert c.contains("cause: cause 3\\u001b[0m\\u0000\\u000d end")
+    let gh: str = Report.render_with(r, Handler.Github, o)
+    assert !adv_has_raw_control(gh, true)
+    assert gh.contains("\\u001b[31m")
+    assert gh.contains("\\u0000")
+    assert gh.contains("\\u000d")
+    assert gh.contains("help: adv help\\u001b[31m")
+    assert gh.contains("cause 3\\u001b[0m\\u0000\\u000d end")
+}
+
+test "gate G8: control bytes in context attachments notes and site file are escaped in every text handler" {
+    let r: Report = Report.from<AdvHostile>(AdvHostile.Plain { detail: "x\x1b[2m\x00\r" })
+    r = Report.ctx_at(move r, Site.at("src/a\x1b[31m/b\x00.blood", 7u32, 2u32), "ctx\x07\x1b[1m")
+    r = Report.with(move r, "key\x1b", "value\x00\r")
+    r = Report.note(move r, "note\x1b[0m\x00")
+    let g: str = Report.render(r, Handler.Graphical)
+    assert !adv_has_raw_control(g, true)
+    assert g.contains("at: src/a\\u001b[31m/b\\u0000.blood:7:2")
+    assert g.contains("context: ctx\\u0007\\u001b[1m")
+    assert g.contains("with: key\\u001b=value\\u0000\\u000d")
+    assert g.contains("note: note\\u001b[0m\\u0000")
+    let c: str = Report.render(r, Handler.Compact)
+    assert !adv_has_raw_control(c, true)
+    assert c.contains("context: ctx\\u0007\\u001b[1m")
+    assert c.contains("key\\u001b=value\\u0000\\u000d")
+    let gh: str = Report.render(r, Handler.Github)
+    assert !adv_has_raw_control(gh, true)
+    assert gh.contains("file=src/a\\u001b[31m/b\\u0000.blood")
+    assert gh.contains("context: ctx\\u0007\\u001b[1m")
+    assert gh.contains("note: note\\u001b[0m\\u0000")
+}
+
+test "gate G8: hostile report json parses cleanly and contains no raw escape byte" {
+    let r: Report = adv_hostile_report()
+    let j: str = Report.render(r, Handler.Json)
+    assert adv_json_ok(j)
+    assert !adv_has_raw_byte(j)
+    assert j.contains("\\u001b")
+    assert j.contains("\\u0000")
+    assert j.contains("\\u000d")
+    assert j.contains("\\u000a")
+    assert !j.contains("\x1b")
+    let s: Snapshot = Report.snapshot(r)
+    let sj: str = Snapshot.json(s)
+    assert adv_json_ok(sj)
+    assert !adv_has_raw_byte(sj)
+    assert !sj.contains("\x1b")
+}
+
+test "gate G8: github annotation stays on its first line and escapes property separators" {
+    let r: Report = Report.from<AdvTakeErr>(AdvTakeErr { detail: "first\nsecond %,: end" })
+    r = Report.ctx_at(move r, Site.at("dir/a,b:c%d\n.blood", 2u32, 3u32), "ctx")
+    let gh: str = Report.render(r, Handler.Github)
+    let lines: Vec<str> = std.text.split(gh, "\n")
+    let first: str = lines[0u64]
+    assert first.starts_with("::error file=dir/a%2Cb%3Ac%25d\\u000a.blood,line=2,col=3,title=G8-1::")
+    assert first.contains("first\\u000asecond %25,: end")
+    assert gh.contains("context: ctx")
+    assert !adv_has_raw_control(gh, true)
+    let raw: RenderOptions = RenderOptions.with_sanitize(RenderOptions.default(), false)
+    let r2: Report = Report.from<AdvTakeErr>(AdvTakeErr { detail: "line1\nline2 %,: end" })
+    r2 = Report.ctx_at(move r2, Site.at("dir/a,b:c%d\n.blood", 2u32, 3u32), "ctx")
+    let gh2: str = Report.render_with(r2, Handler.Github, raw)
+    let raw_lines: Vec<str> = std.text.split(gh2, "\n")
+    assert raw_lines.len() > 1u64
+    let head: str = raw_lines[0u64]
+    assert head.starts_with("::error file=dir/a%2Cb%3Ac%25d%0A.blood,line=2,col=3,title=G8-1::")
+    assert head.contains("line1%0Aline2 %25,: end")
+    assert head.ends_with("end")
+    assert !head.contains("\x1b")
+}
+
+test "gate G8: github title breakout from a code with newline percent comma and colon" {
+    let r: Report = Report.from<AdvHostile>(AdvHostile.Bad {
+        detail: "line1\nline2 %,:",
+        cause: AdvHostileCause { n: 1u64 },
+    })
+    let gh: str = Report.render(r, Handler.Github)
+    let lines: Vec<str> = std.text.split(gh, "\n")
+    let first: str = lines[0u64]
+    assert first.contains("title=ADV%2C1%3A2%253\\u000a4::")
+    assert first.contains("bad line1\\u000aline2 %25,: \\u001b[31m %25 , : end")
+    assert gh.contains("caused by:")
+    assert !adv_has_raw_control(gh, true)
+}
+
+test "gate G8: max_text_bytes clamps and sanitizes oversize UTF-8 across every handler" {
+    let long: str = adv_long_text(64u64)
+    let r: Report = Report.from_message(long)
+    r = Report.ctx_at(move r, Site.at(adv_long_text(20u64), 9u32, 9u32), adv_long_text(30u64))
+    r = Report.with(move r, adv_long_text(10u64), adv_long_text(12u64))
+    r = Report.note(move r, adv_long_text(15u64))
+    let full: str = Report.render(r, Handler.Json)
+    let o: RenderOptions = RenderOptions.with_max_text_bytes(RenderOptions.default(), 16u64)
+    let g: str = Report.render_with(r, Handler.Graphical, o)
+    assert g.contains("...")
+    assert !g.contains(long)
+    assert !adv_has_raw_control(g, true)
+    let c: str = Report.render_with(r, Handler.Compact, o)
+    assert c.contains("...")
+    assert !c.contains(long)
+    assert !adv_has_raw_control(c, true)
+    let gh: str = Report.render_with(r, Handler.Github, o)
+    assert gh.contains("...")
+    assert !gh.contains(long)
+    assert !adv_has_raw_control(gh, true)
+    let j: str = Report.render_with(r, Handler.Json, o)
+    assert j.contains("...")
+    assert !j.contains(long)
+    assert adv_json_ok(j)
+    assert j.len() < full.len()
+    let s: Snapshot = Report.snapshot(r)
+    let sj: str = Snapshot.json_with(s, 16u64)
+    assert adv_json_ok(sj)
+    assert sj == j
+    let unlimited: RenderOptions = RenderOptions.with_max_text_bytes(RenderOptions.default(), 0u64)
+    let g0: str = Report.render_with(r, Handler.Graphical, unlimited)
+    assert g0 == Report.render(r, Handler.Graphical)
+}
+
+test "gate G8: sanitize toggles raw versus escaped control bytes while clamp stays valid" {
+    let on: RenderOptions = RenderOptions.default()
+    let off: RenderOptions = RenderOptions.with_sanitize(RenderOptions.default(), false)
+    let r: Report = Report.from_message("a\x1b[31mb\x00c\r")
+    let g_on: str = Report.render_with(r, Handler.Graphical, on)
+    let g_off: str = Report.render_with(r, Handler.Graphical, off)
+    assert g_on.contains("\\u001b")
+    assert g_on.contains("\\u0000")
+    assert g_on.contains("\\u000d")
+    assert !adv_has_raw_control(g_on, true)
+    assert g_off.contains("\x1b")
+    assert g_off.contains("\x00")
+    assert g_off.contains("\r")
+    let tiny: RenderOptions = RenderOptions { sanitize: false, max_text_bytes: 6u64, ..RenderOptions.default() }
+    let r2: Report = Report.from_message("a\x1b[31mb\x00c\r")
+    let clamped: str = Report.render_with(r2, Handler.Graphical, tiny)
+    assert clamped.contains("...")
+    let j_on: str = Report.render_with(r, Handler.Json, on)
+    let j_off: str = Report.render_with(r, Handler.Json, off)
+    assert j_on == j_off
+    assert adv_json_ok(j_on)
+    assert !adv_has_raw_control(j_on, false)
+}
+
+test "gate G8: max_text_bytes tiny limits with multibyte input never panic in any handler" {
+    let r: Report = Report.from_message("😀é😀é😀é😀é")
+    let m: u64 = 1u64
+    while m <= 10u64 {
+        let o: RenderOptions = RenderOptions.with_max_text_bytes(RenderOptions.default(), m)
+        let g: str = Report.render_with(r, Handler.Graphical, o)
+        let c: str = Report.render_with(r, Handler.Compact, o)
+        let gh: str = Report.render_with(r, Handler.Github, o)
+        let j: str = Report.render_with(r, Handler.Json, o)
+        assert !adv_has_raw_control(g, true)
+        assert !adv_has_raw_control(c, true)
+        assert !adv_has_raw_control(gh, true)
+        assert adv_json_ok(j)
+        m = m + 1u64
+    }
+    assert m == 11u64
+}
+
+test "gate G8: width extremes one through thirty-two terminate for hostile long words" {
+    let word: str = "αβγδεζηθικλμνξοπρστυφχψωαβγδεζηθικλμνξοπρστυφχψω"
+    let r: Report = Report.from_message("supercalifragilistic ${word} \x1b[31m tail")
+    r = Report.ctx_at(move r, Site.here(), "context ${word} with spaces and ${word}")
+    r = Report.with(move r, "longword", word)
+    let w: u32 = 1u32
+    while w <= 32u32 {
+        let o: RenderOptions = RenderOptions { width: w, ..RenderOptions.default() }
+        let allow: u64 = if w.to_u64() > 8u64 { w.to_u64() } else { 8u64 }
+        let g: str = Report.render_with(r, Handler.Graphical, o)
+        let glines: Vec<str> = std.text.split(g, "\n")
+        assert glines.len() > 1u64
+        assert !adv_has_raw_control(g, true)
+        for line in glines {
+            assert line.len() <= allow
+        }
+        let c: str = Report.render_with(r, Handler.Compact, o)
+        assert !adv_has_raw_control(c, true)
+        for line in std.text.split(c, "\n") {
+            assert line.len() <= allow
+        }
+        let gh: str = Report.render_with(r, Handler.Github, o)
+        assert !adv_has_raw_control(gh, true)
+        for line in std.text.split(gh, "\n") {
+            assert line.len() <= allow
+        }
+        let j: str = Report.render_with(r, Handler.Json, o)
+        assert adv_json_ok(j)
+        assert !adv_has_raw_byte(j)
+        w = w + 1u32
+    }
+    assert w == 33u32
+}
+
+test "gate G8: take rejects truncated wrong-shape and oversized malformed payloads" {
+    let kind: str = "AdvTakeErr"
+    let r1: Report = adv_report_with_payload(kind, "{\"detail\":\"abc")
+    assert Report.take<AdvTakeErr>(move r1) is .None
+    let r2: Report = adv_report_with_payload(kind, "{\"detail\":123}")
+    assert Report.take<AdvTakeErr>(move r2) is .None
+    let r3: Report = adv_report_with_payload(kind, "null")
+    assert Report.take<AdvTakeErr>(move r3) is .None
+    let r4: Report = adv_report_with_payload(kind, "")
+    assert Report.take<AdvTakeErr>(move r4) is .None
+    let big: str = "{\"detail\":\""
+    let i: u64 = 0u64
+    while i < 16384u64 {
+        big.push("x")
+        i = i + 1u64
+    }
+    let r5: Report = adv_report_with_payload(kind, big)
+    assert Report.take<AdvTakeErr>(move r5) is .None
+    big.push("\"}")
+    let r6: Report = adv_report_with_payload(kind, big)
+    assert Report.take<AdvTakeErr>(move r6) is .Some
+}
+
+test "gate G8: take succeeds after a context chain and misses for another type" {
+    let original: AdvTakeErr = AdvTakeErr { detail: "keep\x1b[0mé" }
+    let r: Report = Report.from<AdvTakeErr>(AdvTakeErr { detail: "keep\x1b[0mé" })
+    r = Report.ctx_at(move r, Site.at("a.blood", 1u32, 2u32), "outer")
+    r = Report.ctx(move r, "inner")
+    r = Report.with(move r, "k", "v")
+    r = Report.note(move r, "note")
+    r = Report.when(move r, true, "when")
+    assert Report.take<AdvOtherErr>(move r) is .None
+    let r2: Report = Report.from<AdvTakeErr>(AdvTakeErr { detail: "keep\x1b[0mé" })
+    r2 = Report.ctx(move r2, "outer")
+    r2 = Report.with(move r2, "k\t", "v\x00")
+    r2 = Report.note(move r2, "n")
+    let got: Option<AdvTakeErr> = Report.take<AdvTakeErr>(move r2)
+    assert got is .Some { value } && value == original
+}
+
+test "gate G8: jsonrpc_string escapes hostile ids and raw jsonrpc tokens stay valid json" {
+    let r: Report = Report.from_message("msg\x1b[31m\x00\r\n \"quoted\" \\")
+    let env: str = Report.jsonrpc_string(move r, "id\"\\\n\x1b\x00,")
+    assert adv_json_ok(env)
+    assert !adv_has_raw_byte(env)
+    assert env.starts_with("{\"jsonrpc\":\"2.0\",\"id\":\"id\\\"\\\\")
+    assert env.contains("\\u001b")
+    assert env.contains("\\u0000")
+    assert env.contains("\"error\":{\"code\":")
+    assert env.contains("\"data\":{\"error\":")
+    let r2: Report = Report.from_message("msg")
+    let env2: str = Report.jsonrpc(move r2, "1")
+    assert adv_json_ok(env2)
+    assert env2.starts_with("{\"jsonrpc\":\"2.0\",\"id\":1,")
+    let r3: Report = Report.from_message("msg")
+    let env3: str = Report.jsonrpc(move r3, "\"abc\"")
+    assert adv_json_ok(env3)
+    assert env3.starts_with("{\"jsonrpc\":\"2.0\",\"id\":\"abc\",")
+    let r4: Report = Report.from_message("msg")
+    let env4: str = Report.jsonrpc(move r4, "null")
+    assert adv_json_ok(env4)
+    assert env4.starts_with("{\"jsonrpc\":\"2.0\",\"id\":null,")
+}
+
+test "gate G8: retry hint extremes render bounded and deterministically" {
+    let huge: RetryHint = RetryHint.of(18446744073709551615u64, 4294967295u32)
+    assert huge.retryable
+    assert RetryHint.delay_ms(huge, 0u32) == 60000u64
+    assert RetryHint.delay_ms(huge, 1u32) == 60000u64
+    assert RetryHint.delay_ms(huge, 4294967295u32) == 60000u64
+    assert huge.should_retry(0u32)
+    assert huge.should_retry(4294967294u32)
+    assert !huge.should_retry(4294967295u32)
+    let r: Report = adv_report_with_retry(huge)
+    let g: str = Report.render(r, Handler.Graphical)
+    assert g == "error: retry test\n  retry: yes, in 60000 ms (max 4294967295 attempts)"
+    assert Report.render(r, Handler.Compact) == "error: retry test | retry: yes, in 60000 ms (max 4294967295 attempts)"
+    assert Report.render(r, Handler.Github) == "::error::retry test\nretry: yes, in 60000 ms (max 4294967295 attempts)"
+    assert Report.render(r, Handler.Json).contains("\"backoff_ms\":18446744073709551615")
+    let zero: RetryHint = RetryHint.of(0u64, 0u32)
+    assert zero.retryable
+    assert zero.max_attempts == 1u32
+    assert RetryHint.delay_ms(zero, 9u32) == 0u64
+    assert zero.should_retry(0u32)
+    assert !zero.should_retry(1u32)
+    let rz: Report = adv_report_with_retry(zero)
+    assert Report.render(rz, Handler.Graphical).contains("retry: yes, in 0 ms (max 1 attempts)")
+    let none: Report = adv_report_with_retry(RetryHint.none())
+    assert !Report.render(none, Handler.Graphical).contains("retry:")
+    let r_attr: Report = Report.from<AdvRetryErr>(AdvRetryErr { n: 1u64 })
+    assert Report.retry(r_attr).max_attempts == 4u32
+    assert Report.render(r_attr, Handler.Graphical).contains("retry: yes, in 500 ms (max 4 attempts)")
+}
+
+test "gate G8: empty strings and empty metadata render deterministically in every handler" {
+    let r: Report = Report.from_message("")
+    r = Report.ctx_at(move r, Site.at("", 0u32, 0u32), "")
+    r = Report.with(move r, "", "")
+    r = Report.note(move r, "")
+    let g1: str = Report.render(r, Handler.Graphical)
+    let g2: str = Report.render(r, Handler.Graphical)
+    assert g1 == g2
+    assert g1 == "error: \n  context: \n    with: =\n  note: "
+    assert Report.render(r, Handler.Compact) == "= | note: "
+    assert Report.render(r, Handler.Github) == "::error::\ncontext: \n  with: =\nnote: "
+    let j: str = Report.render(r, Handler.Json)
+    assert adv_json_ok(j)
+    assert adv_json_ok(Report.render(r, Handler.Json))
+    let empty: Group = Group.new()
+    assert Group.render(empty, Handler.Graphical) == "info: 0 errors"
+    assert Group.render(empty, Handler.Compact) == ""
+    assert Group.render(empty, Handler.Github) == ""
+    assert adv_json_ok(Group.render(empty, Handler.Json))
+}
+
+test "gate G8: two thousand context frames render deterministically" {
+    let r: Report = Report.from_message("root")
+    let i: u64 = 0u64
+    while i < 2000u64 {
+        r = Report.ctx(move r, "frame ${i}")
+        i = i + 1u64
+    }
+    let frames: Vec<Frame> = Report.context(r)
+    assert frames.len() == 2000u64
+    assert frames[0u64].message == "frame 1999"
+    assert frames[1999u64].message == "frame 0"
+    let g1: str = Report.render(r, Handler.Graphical)
+    let g2: str = Report.render(r, Handler.Graphical)
+    assert g1 == g2
+    assert g1.contains("context: frame 1999")
+    assert g1.contains("context: frame 0")
+    let c1: str = Report.render(r, Handler.Compact)
+    assert c1 == Report.render(r, Handler.Compact)
+    assert c1.contains("context: frame 1999")
+    let j: str = Report.render(r, Handler.Json)
+    assert adv_json_ok(j)
+    assert j == Report.render(r, Handler.Json)
+}
+
+test "gate G8: group renders are deterministic for repeated and identical builds" {
+    let g1: Group = Group.new()
+    Group.push(mut g1, Report.from<AdvTakeErr>(AdvTakeErr { detail: "one" }))
+    Group.push(mut g1, Report.from<AdvOtherErr>(AdvOtherErr { n: 2u64 }))
+    Group.push(mut g1, Report.from_message("three\x1b[31m"))
+    let gh: str = Group.render(g1, Handler.Graphical)
+    assert gh == Group.render(g1, Handler.Graphical)
+    assert gh.contains("error[G8-1]: gate8 one")
+    assert gh.contains("error[G8-2]: other 2")
+    assert gh.contains("error: three\\u001b[31m")
+    let g2: Group = Group.new()
+    Group.push(mut g2, Report.from<AdvTakeErr>(AdvTakeErr { detail: "one" }))
+    Group.push(mut g2, Report.from<AdvOtherErr>(AdvOtherErr { n: 2u64 }))
+    Group.push(mut g2, Report.from_message("three\x1b[31m"))
+    assert Group.render(g1, Handler.Compact) == Group.render(g2, Handler.Compact)
+    assert Group.render(g1, Handler.Github) == Group.render(g2, Handler.Github)
+    assert Group.render(g1, Handler.Json) == Group.render(g2, Handler.Json)
+    assert adv_json_ok(Group.render(g1, Handler.Json))
+    assert Group.severity(g1) == Severity.Error
+    assert Group.exit_code(g1) == 1u8
+}
+
+test "gate G8: deterministic pseudo-fuzz LCG over hostile alphabet renders safely in all handlers" {
+    let alpha: Vec<str> = adv_alphabet()
+    let state: u64 = 123456789u64
+    let cases: u64 = 500u64
+    let c: u64 = 0u64
+    while c < cases {
+        let s: str = ""
+        state = adv_lcg_next(state)
+        let len: u64 = 1u64 + (state % 24u64)
+        let k: u64 = 0u64
+        while k < len {
+            state = adv_lcg_next(state)
+            s.push(alpha[state % alpha.len()].clone())
+            k = k + 1u64
+        }
+        let r: Report = Report.from_message(s)
+        let g: str = Report.render(r, Handler.Graphical)
+        let cpt: str = Report.render(r, Handler.Compact)
+        let gh: str = Report.render(r, Handler.Github)
+        let j: str = Report.render(r, Handler.Json)
+        assert !adv_has_raw_control(g, true)
+        assert !adv_has_raw_control(cpt, true)
+        assert !adv_has_raw_control(gh, true)
+        assert !adv_has_raw_byte(j)
+        assert adv_json_ok(j)
+        assert g == Report.render(r, Handler.Graphical)
+        assert j == Report.render(r, Handler.Json)
+        if s.contains("\x1b") {
+            assert g.contains("\\u001b")
+            assert j.contains("\\u001b")
+        }
+        if s.contains("%") {
+            assert gh.contains("%25")
+        }
+        c = c + 1u64
+    }
+    assert c == 500u64
+}
+
