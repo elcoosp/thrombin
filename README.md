@@ -5,10 +5,10 @@
     Thrombin turns a plain Blood enum into a diagnostic error with codes, help, severity, retry hints and causal chains, and adds an erased <code>Report</code> with context for the places where listing every failure type is painful. Render the same error as a terminal report, a log line, JSON or GitHub annotations, with sanitization on by default.
   </p>
   <p>
-    <a href="https://github.com/elcoosp/thrombin/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/elcoosp/thrombin/ci.yml?style=flat-square&label=ci" alt="CI status"/></a>
-    <a href="https://github.com/elcoosp/thrombin"><img src="https://img.shields.io/badge/blood-0.0.25-9E1520?style=flat-square" alt="Blood 0.0.25"/></a>
-    <a href="https://github.com/elcoosp/thrombin"><img src="https://img.shields.io/badge/tests-185%20passing-1F7A3D?style=flat-square" alt="185 tests passing"/></a>
-    <a href="https://github.com/elcoosp/thrombin/blob/main/LICENSE-MIT"><img src="https://img.shields.io/github/license/elcoosp/thrombin?style=flat-square" alt="MIT license"/></a>
+    <a href="https://github.com/elcoosp/thrombin/actions/workflows/ci.yml"><img src="https://github.com/elcoosp/thrombin/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"/></a>
+    <a href="https://github.com/elcoosp/thrombin"><img src="https://cdn.jsdelivr.net/gh/elcoosp/thrombin@main/docs/badges/blood.svg" alt="Blood 0.0.25"/></a>
+    <a href="https://github.com/elcoosp/thrombin"><img src="https://cdn.jsdelivr.net/gh/elcoosp/thrombin@main/docs/badges/tests.svg" alt="185 tests passing"/></a>
+    <a href="https://github.com/elcoosp/thrombin/blob/main/LICENSE"><img src="https://cdn.jsdelivr.net/gh/elcoosp/thrombin@main/docs/badges/license.svg" alt="MIT license"/></a>
   </p>
   <p>
     <a href="#quickstart">Quickstart</a> •
