@@ -90,9 +90,13 @@ test "gate G3: render options defaults and builders" {
     assert o.show_source == true
     assert o.max_causes == 16u32
     assert o.width == 0u32
+    assert o.sanitize == true
+    assert o.max_text_bytes == 0u64
     assert RenderOptions.plain() == o
     assert RenderOptions.with_color(o, true).color == true
     assert RenderOptions.with_backtrace(o, true).backtrace == true
+    assert RenderOptions.with_sanitize(o, false).sanitize == false
+    assert RenderOptions.with_max_text_bytes(o, 64u64).max_text_bytes == 64u64
 }
 
 test "gate G3: graphical renders a minimal unit error without optional lines" {
@@ -216,10 +220,16 @@ test "gate G3: github maps severities and omits unknown site parts" {
 }
 
 test "gate G3: github escapes data and property separators" {
+    // Hardening S3: sanitization runs first, so the LF in the message becomes literal \u000a
+    // (no raw newline can reach the annotation line) while `%` still escapes to `%25`.
     let r: Report = Report.from_message("bad 100% \nline two")
     r = Report.ctx_at(move r, Site.at("dir/a,b:c.blood", 1u32, 2u32), "ctx")
-    let want: str = "::error file=dir/a%2Cb%3Ac.blood,line=1,col=2::bad 100%25 %0Aline two\ncontext: ctx\n  at: dir/a,b:c.blood:1:2"
+    let want: str = "::error file=dir/a%2Cb%3Ac.blood,line=1,col=2::bad 100%25 \\u000aline two\ncontext: ctx\n  at: dir/a,b:c.blood:1:2"
     assert Report.render(r, Handler.Github) == want
+    let raw: RenderOptions = RenderOptions.with_sanitize(RenderOptions.default(), false)
+    let r2: Report = Report.from_message("bad 100% \nline two")
+    let want_raw: str = "::error::bad 100%25 %0Aline two"
+    assert Report.render_with(r2, Handler.Github, raw) == want_raw
     let t: Report = Report.from<CodeEscErr>(CodeEscErr { n: 1u64 })
     t = Report.ctx_at(move t, Site.at("a.blood", 3u32, 4u32), "ctx")
     assert Report.render(t, Handler.Github) == "::error file=a.blood,line=3,col=4,title=E%2C1%3A2::escaped code\ncontext: ctx\n  at: a.blood:3:4"
@@ -391,4 +401,213 @@ test "gate G3: snapshot json carries explicit backtrace frames when present" {
     let s: Snapshot = Report.snapshot(r)
     assert s.backtrace.len() == 2u64
     assert Snapshot.json(s).contains("\"backtrace\":[\"frame one\",\"frame two\"]")
+}
+
+@derive(Copy, thrombin.Error, std.Json)
+@thrombin.Error(error: "unsafe {n}", code: "H%1,\x1b:2", help: "help\x1b[31m\tnow", url: "https://x/\x07")
+pub struct HostileMeta {
+    pub n: u64,
+}
+
+@derive(Copy, thrombin.Error, std.Json)
+@thrombin.Error(error: "bad {n}% here", code: "A,B:C%D\x1b\nE")
+pub struct TitledHostile {
+    pub n: u64,
+}
+
+priv fn json_ok(text: str) -> bool {
+    try {
+        let _ = std.json.Doc.parse(text)?
+        true
+    } catch {
+        std.json.Bad => false,
+    }
+}
+
+test "hardening S1: control bytes in the message render escaped in every text handler" {
+    let r: Report = Report.from_message("a\x1b[31mb\x00c\r\nd\te\x7ff\u{85}g")
+    let want: str = "a\\u001b[31mb\\u0000c\\u000d\\u000ad\\u0009e\\u007ff\\u0085g"
+    assert Report.render(r, Handler.Graphical) == "error: ${want}"
+    assert Report.render(r, Handler.Compact) == "error: ${want}"
+    let gh: str = Report.render(r, Handler.Github)
+    assert gh == "::error::${want}"
+    assert !gh.contains("\x1b")
+}
+
+test "hardening S1: help url code site context attachment and notes are sanitized" {
+    let r: Report = Report.from<HostileMeta>(HostileMeta { n: 7u64 })
+    r = Report.ctx_at(move r, Site.at("src/\x1b[31mfile.blood", 4u32, 2u32), "ctx\x07msg")
+    r = Report.with(move r, "k\tey", "v\x00alue")
+    r = Report.note(move r, "note\x1b[0m")
+    let g: str = Report.render(r, Handler.Graphical)
+    assert g.contains("error[H%1,\\u001b:2]: unsafe 7")
+    assert g.contains("help: help\\u001b[31m\\u0009now")
+    assert g.contains("see: https://x/\\u0007")
+    assert g.contains("at: src/\\u001b[31mfile.blood:4:2")
+    assert g.contains("context: ctx\\u0007msg")
+    assert g.contains("with: k\\u0009ey=v\\u0000alue")
+    assert g.contains("note: note\\u001b[0m")
+    assert !g.contains("\x1b")
+    assert !g.contains("\x00")
+    let c: str = Report.render(r, Handler.Compact)
+    assert c.contains("context: ctx\\u0007msg | k\\u0009ey=v\\u0000alue | note: note\\u001b[0m")
+    assert !c.contains("\x1b")
+    let gh: str = Report.render(r, Handler.Github)
+    assert gh.contains("help: help\\u001b[31m\\u0009now")
+    assert gh.contains("context: ctx\\u0007msg")
+    assert gh.contains("note: note\\u001b[0m")
+    assert !gh.contains("\x1b")
+}
+
+test "hardening S1: sanitize=false renders control values raw" {
+    let raw: RenderOptions = RenderOptions.with_sanitize(RenderOptions.default(), false)
+    let r: Report = Report.from_message("red\x1b[31m!")
+    assert Report.render_with(r, Handler.Graphical, raw) == "error: red\x1b[31m!"
+    assert Report.render_with(r, Handler.Compact, raw) == "error: red\x1b[31m!"
+    assert Report.render_with(r, Handler.Github, raw) == "::error::red\x1b[31m!"
+}
+
+test "hardening S1: json structurally escapes controls without double sanitizing" {
+    let r: Report = Report.from_message("a\x1b[31m\n\t\x00")
+    let j: str = Report.render(r, Handler.Json)
+    assert j.contains("\"message\":\"a\\u001b[31m\\u000a\\u0009\\u0000\"")
+    assert json_ok(j)
+    let s: Snapshot = Report.snapshot(r)
+    assert Snapshot.json(s) == j
+}
+
+test "hardening S4: max_text_bytes clamps metadata fields in every text handler" {
+    let o: RenderOptions = RenderOptions.with_max_text_bytes(RenderOptions.default(), 8u64)
+    let r: Report = Report.from_message("abcdefghijklmnop")
+    r = Report.ctx_at(move r, Site.at("very/long/path/file.blood", 3u32, 4u32), "context message long")
+    r = Report.with(move r, "longkey", "longvalue")
+    r = Report.note(move r, "long note here")
+    let g: str = Report.render_with(r, Handler.Graphical, o)
+    let want_g: str = "error: abcde...\n  at: very/...:3:4\n  context: conte...\n    at: very/...:3:4\n    with: longkey=longv...\n  note: long ..."
+    assert g == want_g
+    let c: str = Report.render_with(r, Handler.Compact, o)
+    assert c == "error: abcde... | context: conte... | longkey=longv... | note: long ..."
+    let gh: str = Report.render_with(r, Handler.Github, o)
+    let want_gh: str = "::error file=very/...,line=3,col=4::abcde...\ncontext: conte...\n  at: very/...:3:4\n  with: longkey=longv...\nnote: long ..."
+    assert gh == want_gh
+}
+
+test "hardening S4: causes and title are clamped" {
+    let o: RenderOptions = RenderOptions.with_max_text_bytes(RenderOptions.default(), 8u64)
+    let r: Report = Report.from<AppError>(nested_invalid())
+    let g: str = Report.render_with(r, Handler.Graphical, o)
+    assert g.contains("1. synta...")
+    assert g.contains("2. disk ...")
+    let title_o: RenderOptions = RenderOptions.with_max_text_bytes(RenderOptions.default(), 5u64)
+    let r2: Report = Report.from<AppError>(missing())
+    let gh: str = Report.render_with(r2, Handler.Github, title_o)
+    assert gh.starts_with("::error title=CF...::")
+}
+
+test "hardening S4: clamp_text never splits UTF-8" {
+    let r: Report = Report.from_message("ééééééé")
+    let o8: RenderOptions = RenderOptions.with_max_text_bytes(RenderOptions.default(), 8u64)
+    assert Report.render_with(r, Handler.Graphical, o8) == "error: éé..."
+    let o2: RenderOptions = RenderOptions.with_max_text_bytes(RenderOptions.default(), 2u64)
+    assert Report.render_with(r, Handler.Graphical, o2) == "error: é"
+}
+
+test "hardening S4: json_with clamps metadata and keeps the payload verbatim" {
+    let r: Report = rich_report()
+    let o: RenderOptions = RenderOptions.with_max_text_bytes(RenderOptions.default(), 6u64)
+    let j: str = Report.render_with(r, Handler.Json, o)
+    assert json_ok(j)
+    assert j.contains("\"type\":\"App...\"")
+    assert j.contains("\"message\":\"con...\"")
+    assert j.contains("\"payload\":{\"Missing\":{\"path\":\"/etc/app.toml\"}}")
+    let s: Snapshot = Report.snapshot(r)
+    assert Snapshot.json_with(s, 6u64) == j
+    assert Snapshot.json(s).contains("config file /etc/app.toml not found")
+    let jo: str = Report.render_with(r, Handler.Json, o)
+    assert json_ok(jo)
+}
+
+test "hardening S3: github escapes percent comma colon and controls in title message and site" {
+    let r: Report = Report.from<TitledHostile>(TitledHostile { n: 1u64 })
+    r = Report.ctx_at(move r, Site.at("a,b:c%d.blood", 2u32, 3u32), "ctx")
+    let want: str = "::error file=a%2Cb%3Ac%25d.blood,line=2,col=3,title=A%2CB%3AC%25D\\u001b\\u000aE::bad 1%25 here\ncontext: ctx\n  at: a,b:c%d.blood:2:3"
+    assert Report.render(r, Handler.Github) == want
+    let raw: RenderOptions = RenderOptions.with_sanitize(RenderOptions.default(), false)
+    let r2: Report = Report.from<TitledHostile>(TitledHostile { n: 1u64 })
+    r2 = Report.ctx_at(move r2, Site.at("a,b:c%d.blood", 2u32, 3u32), "ctx")
+    let got: str = Report.render_with(r2, Handler.Github, raw)
+    assert got.starts_with("::error file=a%2Cb%3Ac%25d.blood,line=2,col=3,title=A%2CB%3AC%25D\x1b%0AE::bad 1%25 here")
+    let first_line: str = std.text.split(got, "\n")[0u64]
+    assert first_line.ends_with("::bad 1%25 here")
+}
+
+test "hardening S1 and S4: backtrace frames are sanitized and clamped" {
+    let r: Report = Report.from<UnitErr>(UnitErr.Boom)
+    r = Report.bt(move r, "frame\x1b[31m one")
+    r = Report.bt(move r, "second frame long")
+    let clean_o: RenderOptions = RenderOptions.with_backtrace(RenderOptions.default(), true)
+    let g0: str = Report.render_with(r, Handler.Graphical, clean_o)
+    assert g0 == "error[UNIT-1]: unit failure\n  backtrace:\n    #0 frame\\u001b[31m one\n    #1 second frame long"
+    let c0: str = Report.render_with(r, Handler.Compact, clean_o)
+    assert c0.contains("frame: frame\\u001b[31m one")
+    let clamped: RenderOptions = RenderOptions { backtrace: true, max_text_bytes: 8u64, ..RenderOptions.default() }
+    let g: str = Report.render_with(r, Handler.Graphical, clamped)
+    assert g == "error[UNIT-1]: unit ...\n  backtrace:\n    #0 frame...\n    #1 secon..."
+    let gh: str = Report.render_with(r, Handler.Github, clamped)
+    assert gh.contains("  #0 frame...")
+}
+
+test "hardening S12: width wrapping terminates and bounds lines for widths one through thirty-two" {
+    let long: str = "  a long ütf8 message with αβγδε and emoji 😀 repeated many times to force wrapping across every width"
+    let r: Report = Report.from_message(long)
+    r = Report.ctx_at(move r, Site.here(), "  indented context with ütf8 characters and spaces")
+    let w: u32 = 1u32
+    while w <= 64u32 {
+        let o: RenderOptions = RenderOptions { width: w, ..RenderOptions.default() }
+        let got: str = Report.render_with(r, Handler.Graphical, o)
+        let allow: u64 = if w.to_u64() > 8u64 { w.to_u64() } else { 8u64 }
+        let lines: Vec<str> = std.text.split(got, "\n")
+        assert lines.len() > 1u64
+        for line in lines {
+            assert line.len() <= allow
+        }
+        let cgot: str = Report.render_with(r, Handler.Compact, o)
+        let clines: Vec<str> = std.text.split(cgot, "\n")
+        for line in clines {
+            assert line.len() <= allow
+        }
+        w = w + 1u32
+    }
+    assert w == 65u32
+}
+
+test "hardening S12: a narrow width with a single wide character still terminates" {
+    let r: Report = Report.from_message("😀😀")
+    let o: RenderOptions = RenderOptions { width: 1u32, ..RenderOptions.default() }
+    let got: str = Report.render_with(r, Handler.Graphical, o)
+    assert got.contains("😀")
+    assert got.len() > 12u64
+}
+
+test "hardening S12: no-space long words and empty inputs wrap safely" {
+    let word: str = "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz"
+    let r: Report = Report.from_message(word)
+    let w: u32 = 1u32
+    while w <= 64u32 {
+        let o: RenderOptions = RenderOptions { width: w, ..RenderOptions.default() }
+        let got: str = Report.render_with(r, Handler.Graphical, o)
+        let allow: u64 = if w.to_u64() > 3u64 { w.to_u64() } else { 3u64 }
+        let lines: Vec<str> = std.text.split(got, "\n")
+        assert lines.len() > 1u64
+        for line in lines {
+            assert line.len() <= allow
+        }
+        w = w + 1u32
+    }
+    assert w == 65u32
+    let empty: Report = Report.from_message("")
+    assert Report.render(empty, Handler.Graphical) == "error: "
+    assert Report.render(empty, Handler.Compact) == ""
+    assert Report.render(empty, Handler.Github) == "::error::"
+    assert json_ok(Report.render(empty, Handler.Json))
 }

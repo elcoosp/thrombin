@@ -1,4 +1,4 @@
-/// Rendering handlers and options. Owned by lane C.
+/// Rendering handlers and options. Owned by lane R.
 namespace thrombin
 
 @derive(Copy, Eq, Show)
@@ -18,6 +18,8 @@ pub struct RenderOptions {
     pub show_source: bool = true,
     pub max_causes: u32 = 16u32,
     pub width: u32 = 0u32,
+    pub sanitize: bool = true,
+    pub max_text_bytes: u64 = 0u64,
 }
 
 pub fn RenderOptions.default() -> RenderOptions {
@@ -29,6 +31,8 @@ pub fn RenderOptions.default() -> RenderOptions {
         show_source: true,
         max_causes: 16u32,
         width: 0u32,
+        sanitize: true,
+        max_text_bytes: 0u64,
     }
 }
 
@@ -44,29 +48,21 @@ pub fn RenderOptions.with_backtrace(o: RenderOptions, on: bool) -> RenderOptions
     RenderOptions { backtrace: on, ..o }
 }
 
+pub fn RenderOptions.with_sanitize(o: RenderOptions, on: bool) -> RenderOptions {
+    RenderOptions { sanitize: on, ..o }
+}
+
+pub fn RenderOptions.with_max_text_bytes(o: RenderOptions, n: u64) -> RenderOptions {
+    RenderOptions { max_text_bytes: n, ..o }
+}
+
 pub fn render<T: thrombin.Diagnostic + std.Show>(e: T, h: Handler) -> str {
     render_with(e, h, RenderOptions.default())
 }
 
 pub fn render_with<T: thrombin.Diagnostic + std.Show>(e: T, h: Handler, o: RenderOptions) -> str {
-    let s: Snapshot = Snapshot {
-        kind: thrombin.Diagnostic.type_name<T>(),
-        message: thrombin.Diagnostic.message(e),
-        code: thrombin.Diagnostic.code(e),
-        severity: thrombin.Diagnostic.severity(e),
-        help: thrombin.Diagnostic.help(e),
-        url: thrombin.Diagnostic.url(e),
-        retry: thrombin.Diagnostic.retry(e),
-        http_status: thrombin.Diagnostic.http_status(e),
-        causes: thrombin.Diagnostic.causes(e),
-        context: [],
-        attachments: [],
-        notes: [],
-        payload: "",
-        site: Site.here(),
-        backtrace: [],
-    }
-    render_snapshot(s, h, o)
+    let r: Report = Report.from_meta<T>(e)
+    Report.render_with(r, h, o)
 }
 
 pub fn Report.render(r: Report, h: Handler) -> str {
@@ -74,7 +70,21 @@ pub fn Report.render(r: Report, h: Handler) -> str {
 }
 
 pub fn Report.render_with(r: Report, h: Handler, o: RenderOptions) -> str {
-    render_snapshot(Report.snapshot(r), h, o)
+    match h {
+        Handler.Graphical => {
+            let s: str = render_graphical(r, o)
+            if o.width == 0u32 { s } else { wrap_if_width(s, o.width) }
+        },
+        Handler.Compact => {
+            let s: str = render_compact(r, o)
+            if o.width == 0u32 { s } else { wrap_if_width(s, o.width) }
+        },
+        Handler.Json => render_json_report(r, o),
+        Handler.Github => {
+            let s: str = render_github(r, o)
+            if o.width == 0u32 { s } else { wrap_if_width(s, o.width) }
+        },
+    }
 }
 
 pub fn Group.render(g: Group, h: Handler) -> str {
@@ -90,11 +100,110 @@ pub fn Group.render_with(g: Group, h: Handler, o: RenderOptions) -> str {
     }
 }
 
+/// True when `s` contains a C0, DEL or C1 control byte that sanitization would escape.
+priv fn has_control(s: str) -> bool {
+    let n: u64 = s.len()
+    let i: u64 = 0u64
+    while i < n {
+        let b: u8 = std.text.byte(s, i)
+        if b < 32u8 || b == 127u8 {
+            return true
+        }
+        if b == 194u8 && i + 1u64 < n {
+            let b2: u8 = std.text.byte(s, i + 1u64)
+            if b2 >= 128u8 && b2 <= 159u8 {
+                return true
+            }
+        }
+        i = i + 1u64
+    }
+    false
+}
+
+/// Sanitize (unless disabled) and clamp (when `max_text_bytes > 0`) an untrusted value.
+priv fn clean_text(s: str, o: RenderOptions) -> str {
+    if s.is_empty() {
+        return ""
+    }
+    if o.sanitize {
+        if has_control(s) {
+            let t: str = sanitize_text(s)
+            if o.max_text_bytes > 0u64 {
+                return clamp_text(t, o.max_text_bytes)
+            }
+            return t
+        }
+        if o.max_text_bytes > 0u64 {
+            return clamp_text(s, o.max_text_bytes)
+        }
+        return s.clone()
+    }
+    if o.max_text_bytes > 0u64 {
+        return clamp_text(s, o.max_text_bytes)
+    }
+    s.clone()
+}
+
+/// Streaming variant of `clean_text`: avoids allocating when the value is already safe.
+priv fn push_clean(mut out: str, s: str, o: RenderOptions) -> () {
+    if s.is_empty() {
+        return
+    }
+    if o.sanitize {
+        if has_control(s) {
+            let t: str = sanitize_text(s)
+            if o.max_text_bytes > 0u64 {
+                std.text.push(mut out, clamp_text(t, o.max_text_bytes))
+            } else {
+                std.text.push(mut out, t)
+            }
+        } else if o.max_text_bytes > 0u64 {
+            std.text.push(mut out, clamp_text(s, o.max_text_bytes))
+        } else {
+            std.text.push(mut out, s)
+        }
+    } else if o.max_text_bytes > 0u64 {
+        std.text.push(mut out, clamp_text(s, o.max_text_bytes))
+    } else {
+        std.text.push(mut out, s)
+    }
+}
+
+/// `Site.render` with the file part sanitized and clamped.
+priv fn clean_site(site: Site, o: RenderOptions) -> str {
+    if !site.file.is_empty() {
+        let f: str = clean_text(site.file, o)
+        if site.line > 0u32 {
+            return "${f}:${site.line}:${site.col}"
+        }
+        return f
+    }
+    if site.id != 0u64 {
+        return "site#${site.id}"
+    }
+    ""
+}
+
 priv fn leading_spaces(line: str) -> u64 {
     let n: u64 = line.len()
     let i: u64 = 0u64
     while i < n {
         if std.text.byte(line, i) == 32u8 {
+            i = i + 1u64
+        } else {
+            break
+        }
+    }
+    i
+}
+
+/// Smallest UTF-8 boundary at or after `at` (walks past continuation bytes).
+priv fn ceil_char_boundary(s: str, at: u64) -> u64 {
+    let n: u64 = s.len()
+    let i: u64 = if at > n { n } else { at }
+    while i < n {
+        let b: u8 = std.text.byte(s, i)
+        if b >= 128u8 && b <= 191u8 {
             i = i + 1u64
         } else {
             break
@@ -143,7 +252,12 @@ priv fn wrap_one_line(line: str, w: u64) -> str {
             if found && found_cut > start {
                 found_cut
             } else {
-                line.floor_char_boundary(limit)
+                let bound: u64 = line.floor_char_boundary(limit)
+                if bound > start {
+                    bound
+                } else {
+                    ceil_char_boundary(line, limit)
+                }
             }
         }
         if cut > start {
@@ -165,37 +279,52 @@ priv fn wrap_one_line(line: str, w: u64) -> str {
     out
 }
 
+priv fn has_long_line(text: str, w: u64) -> bool {
+    let n: u64 = text.len()
+    let start: u64 = 0u64
+    let i: u64 = 0u64
+    while i < n {
+        if std.text.byte(text, i) == 10u8 {
+            if i - start > w {
+                return true
+            }
+            start = i + 1u64
+        }
+        i = i + 1u64
+    }
+    n - start > w
+}
+
 priv fn wrap_if_width(text: str, width: u32) -> str {
     if width == 0u32 {
         return text.clone()
     }
     let w: u64 = width.to_u64()
-    let out: str = ""
-    let parts: Vec<str> = std.text.split(text, "\n")
-    let first: bool = true
-    for part in parts {
-        if !first {
-            std.text.push(mut out, "\n")
+    if !has_long_line(text, w) {
+        return text.clone()
+    }
+    let out: str = std.text.with_capacity(text.len() + 16u64)
+    let n: u64 = text.len()
+    let start: u64 = 0u64
+    let i: u64 = 0u64
+    let first_line: bool = true
+    while i <= n {
+        if i == n || std.text.byte(text, i) == 10u8 {
+            if !first_line {
+                std.text.push(mut out, "\n")
+            }
+            first_line = false
+            if i - start <= w {
+                std.text.push(mut out, text[start..i])
+            } else {
+                let part: str = text[start..i].clone()
+                std.text.push(mut out, wrap_one_line(part, w))
+            }
+            start = i + 1u64
         }
-        first = false
-        std.text.push(mut out, wrap_one_line(part, w))
+        i = i + 1u64
     }
     out
-}
-
-priv fn render_snapshot(s: Snapshot, h: Handler, o: RenderOptions) -> str {
-    match h {
-        Handler.Graphical => wrap_if_width(render_graphical(s, o), o.width),
-        Handler.Compact => wrap_if_width(render_compact(s, o), o.width),
-        Handler.Json => {
-            let view: Snapshot = s
-            if !o.backtrace {
-                view.backtrace = []
-            }
-            Snapshot.json(view)
-        },
-        Handler.Github => wrap_if_width(render_github(s, o), o.width),
-    }
 }
 
 priv fn ansi_severity(s: Severity) -> str {
@@ -206,46 +335,6 @@ priv fn ansi_severity(s: Severity) -> str {
         Severity.Error => "\x1b[1;31m",
         Severity.Critical => "\x1b[1;31m",
     }
-}
-
-/// Top-level attachments exclude the ones already rendered inside context frames.
-/// `Snapshot.attachments` is flattened (top-level first, then frames outermost first),
-/// so the frame-owned tail is removed when it matches the frames' own attachment lists.
-priv fn render_top_attachments(s: Snapshot) -> Vec<Attachment> {
-    let total: u64 = s.attachments.len()
-    let frame_total: u64 = 0u64
-    for f in s.context {
-        frame_total = frame_total + f.attachments.len()
-    }
-    if frame_total == 0u64 || frame_total > total {
-        return s.attachments.clone()
-    }
-    let top_n: u64 = total - frame_total
-    let idx: u64 = top_n
-    let ok: bool = true
-    for f in s.context {
-        for a in f.attachments {
-            if idx >= total {
-                ok = false
-            } else if s.attachments[idx].key != a.key {
-                ok = false
-            } else if s.attachments[idx].value != a.value {
-                ok = false
-            } else {
-                idx = idx + 1u64
-            }
-        }
-    }
-    if !ok || idx != total {
-        return s.attachments.clone()
-    }
-    let out: Vec<Attachment> = []
-    let i: u64 = 0u64
-    while i < top_n {
-        out.push(s.attachments[i].clone())
-        i = i + 1u64
-    }
-    out
 }
 
 priv fn push_retry_text(mut out: str, h: RetryHint) -> () {
@@ -273,28 +362,29 @@ priv fn push_causes_lines(mut out: str, cs: Vec<str>, o: RenderOptions, indent: 
         std.text.push(mut out, "  ")
         std.text.push_u64(mut out, i + 1u64)
         std.text.push(mut out, ". ")
-        std.text.push(mut out, cs[i])
+        push_clean(mut out, cs[i], o)
         i = i + 1u64
     }
 }
 
-priv fn render_graphical(s: Snapshot, o: RenderOptions) -> str {
-    let out: str = ""
+priv fn render_graphical(r: Report, o: RenderOptions) -> str {
+    let cap: u64 = 32u64 + r.code.len() + r.message.len() + r.help.len() + r.url.len()
+    let out: str = std.text.with_capacity(cap)
     if o.color {
-        std.text.push(mut out, ansi_severity(s.severity))
+        std.text.push(mut out, ansi_severity(r.severity))
     }
-    std.text.push(mut out, Severity.as_str(s.severity))
+    std.text.push(mut out, Severity.as_str(r.severity))
     if o.color {
         std.text.push(mut out, "\x1b[0m")
     }
-    if !s.code.is_empty() {
+    if !r.code.is_empty() {
         std.text.push(mut out, "[")
-        std.text.push(mut out, s.code)
+        push_clean(mut out, r.code, o)
         std.text.push(mut out, "]")
     }
     std.text.push(mut out, ": ")
-    std.text.push(mut out, s.message)
-    if o.show_help && !s.help.is_empty() {
+    push_clean(mut out, r.message, o)
+    if o.show_help && !r.help.is_empty() {
         std.text.push(mut out, "\n  ")
         if o.color {
             std.text.push(mut out, "\x1b[36m")
@@ -304,9 +394,9 @@ priv fn render_graphical(s: Snapshot, o: RenderOptions) -> str {
             std.text.push(mut out, "\x1b[0m")
         }
         std.text.push(mut out, " ")
-        std.text.push(mut out, s.help)
+        push_clean(mut out, r.help, o)
     }
-    if o.show_url && !s.url.is_empty() {
+    if o.show_url && !r.url.is_empty() {
         std.text.push(mut out, "\n  ")
         if o.color {
             std.text.push(mut out, "\x1b[36m")
@@ -316,58 +406,65 @@ priv fn render_graphical(s: Snapshot, o: RenderOptions) -> str {
             std.text.push(mut out, "\x1b[0m")
         }
         std.text.push(mut out, " ")
-        std.text.push(mut out, s.url)
+        push_clean(mut out, r.url, o)
     }
-    let site: str = Site.render(s.site)
+    let site: str = clean_site(Report.site(r), o)
     if !site.is_empty() {
         std.text.push(mut out, "\n  at: ")
         std.text.push(mut out, site)
     }
-    for f in s.context {
+    let nf: u64 = r.frames.len()
+    let fi: u64 = 0u64
+    while fi < nf {
+        let idx: u64 = nf - 1u64 - fi
         std.text.push(mut out, "\n  context: ")
-        std.text.push(mut out, f.message)
-        let fs: str = Site.render(f.site)
+        push_clean(mut out, r.frames[idx].message, o)
+        let fs: str = clean_site(r.frames[idx].site, o)
         if !fs.is_empty() {
             std.text.push(mut out, "\n    at: ")
             std.text.push(mut out, fs)
         }
-        for a in f.attachments {
+        let ai: u64 = 0u64
+        while ai < r.frames[idx].attachments.len() {
             std.text.push(mut out, "\n    with: ")
-            std.text.push(mut out, a.key)
+            push_clean(mut out, r.frames[idx].attachments[ai].key, o)
             std.text.push(mut out, "=")
-            std.text.push(mut out, a.value)
+            push_clean(mut out, r.frames[idx].attachments[ai].value, o)
+            ai = ai + 1u64
         }
-        for n in f.notes {
+        let ni: u64 = 0u64
+        while ni < r.frames[idx].notes.len() {
             std.text.push(mut out, "\n    note: ")
-            std.text.push(mut out, n)
+            push_clean(mut out, r.frames[idx].notes[ni], o)
+            ni = ni + 1u64
         }
+        fi = fi + 1u64
     }
-    let top: Vec<Attachment> = render_top_attachments(s)
-    for a in top {
+    for a in r.attachments {
         std.text.push(mut out, "\n  with: ")
-        std.text.push(mut out, a.key)
+        push_clean(mut out, a.key, o)
         std.text.push(mut out, "=")
-        std.text.push(mut out, a.value)
+        push_clean(mut out, a.value, o)
     }
-    for n in s.notes {
+    for n in r.notes {
         std.text.push(mut out, "\n  note: ")
-        std.text.push(mut out, n)
+        push_clean(mut out, n, o)
     }
-    push_causes_lines(mut out, s.causes, o, "  ")
-    if o.backtrace && s.backtrace.len() > 0u64 {
+    push_causes_lines(mut out, r.causes, o, "  ")
+    if o.backtrace && r.bt.len() > 0u64 {
         std.text.push(mut out, "\n  backtrace:")
         let bi: u64 = 0u64
-        while bi < s.backtrace.len() {
+        while bi < r.bt.len() {
             std.text.push(mut out, "\n    #")
             std.text.push_u64(mut out, bi)
             std.text.push(mut out, " ")
-            std.text.push(mut out, s.backtrace[bi])
+            push_clean(mut out, r.bt[bi], o)
             bi = bi + 1u64
         }
     }
-    if s.retry.retryable {
+    if r.retry.retryable {
         std.text.push(mut out, "\n  ")
-        push_retry_text(mut out, s.retry)
+        push_retry_text(mut out, r.retry)
     }
     out
 }
@@ -380,76 +477,84 @@ priv fn push_segment(mut out: str, first: bool, text: str) -> bool {
     false
 }
 
-priv fn push_kv_segment(mut out: str, first: bool, key: str, value: str) -> bool {
+priv fn push_kv_segment_clean(mut out: str, first: bool, key: str, value: str, o: RenderOptions) -> bool {
     if !first {
         std.text.push(mut out, " | ")
     }
-    std.text.push(mut out, key)
+    push_clean(mut out, key, o)
     std.text.push(mut out, "=")
-    std.text.push(mut out, value)
+    push_clean(mut out, value, o)
     false
 }
 
-priv fn push_prefixed_segment(mut out: str, first: bool, prefix: str, text: str) -> bool {
+priv fn push_prefixed_segment_clean(mut out: str, first: bool, prefix: str, text: str, o: RenderOptions) -> bool {
     if !first {
         std.text.push(mut out, " | ")
     }
     std.text.push(mut out, prefix)
-    std.text.push(mut out, text)
+    push_clean(mut out, text, o)
     false
 }
 
-priv fn render_compact(s: Snapshot, o: RenderOptions) -> str {
-    let out: str = ""
+priv fn render_compact(r: Report, o: RenderOptions) -> str {
+    let cap: u64 = 32u64 + r.code.len() + r.message.len()
+    let out: str = std.text.with_capacity(cap)
     let first: bool = true
-    if !s.message.is_empty() || !s.code.is_empty() {
-        if !s.code.is_empty() {
-            std.text.push(mut out, s.code)
+    if !r.message.is_empty() || !r.code.is_empty() {
+        if !r.code.is_empty() {
+            push_clean(mut out, r.code, o)
             std.text.push(mut out, " ")
         }
-        std.text.push(mut out, Severity.as_str(s.severity))
+        std.text.push(mut out, Severity.as_str(r.severity))
         std.text.push(mut out, ": ")
-        std.text.push(mut out, s.message)
+        push_clean(mut out, r.message, o)
         first = false
     }
-    for f in s.context {
-        if !f.message.is_empty() {
-            first = push_prefixed_segment(mut out, first, "context: ", f.message)
+    let nf: u64 = r.frames.len()
+    let fi: u64 = 0u64
+    while fi < nf {
+        let idx: u64 = nf - 1u64 - fi
+        if !r.frames[idx].message.is_empty() {
+            first = push_prefixed_segment_clean(mut out, first, "context: ", r.frames[idx].message, o)
         }
-        for a in f.attachments {
-            first = push_kv_segment(mut out, first, a.key, a.value)
+        let ai: u64 = 0u64
+        while ai < r.frames[idx].attachments.len() {
+            first = push_kv_segment_clean(mut out, first, r.frames[idx].attachments[ai].key, r.frames[idx].attachments[ai].value, o)
+            ai = ai + 1u64
         }
-        for n in f.notes {
-            first = push_prefixed_segment(mut out, first, "note: ", n)
+        let ni: u64 = 0u64
+        while ni < r.frames[idx].notes.len() {
+            first = push_prefixed_segment_clean(mut out, first, "note: ", r.frames[idx].notes[ni], o)
+            ni = ni + 1u64
         }
+        fi = fi + 1u64
     }
-    let top: Vec<Attachment> = render_top_attachments(s)
-    for a in top {
-        first = push_kv_segment(mut out, first, a.key, a.value)
+    for a in r.attachments {
+        first = push_kv_segment_clean(mut out, first, a.key, a.value, o)
     }
-    for n in s.notes {
-        first = push_prefixed_segment(mut out, first, "note: ", n)
+    for n in r.notes {
+        first = push_prefixed_segment_clean(mut out, first, "note: ", n, o)
     }
     if o.show_source && o.max_causes > 0u32 {
         let max: u64 = o.max_causes.to_u64()
-        let n: u64 = s.causes.len()
+        let n: u64 = r.causes.len()
         let count: u64 = if n > max { max } else { n }
         let i: u64 = 0u64
         while i < count {
-            first = push_prefixed_segment(mut out, first, "cause: ", s.causes[i])
+            first = push_prefixed_segment_clean(mut out, first, "cause: ", r.causes[i], o)
             i = i + 1u64
         }
     }
     if o.backtrace {
-        let fi: u64 = 0u64
-        while fi < s.backtrace.len() {
-            first = push_prefixed_segment(mut out, first, "frame: ", s.backtrace[fi])
-            fi = fi + 1u64
+        let bi: u64 = 0u64
+        while bi < r.bt.len() {
+            first = push_prefixed_segment_clean(mut out, first, "frame: ", r.bt[bi], o)
+            bi = bi + 1u64
         }
     }
-    if s.retry.retryable {
+    if r.retry.retryable {
         let seg: str = ""
-        push_retry_text(mut seg, s.retry)
+        push_retry_text(mut seg, r.retry)
         first = push_segment(mut out, first, seg)
     }
     out
@@ -510,12 +615,14 @@ priv fn push_github_escaped(mut out: str, s: str, property: bool) -> () {
     }
 }
 
-priv fn render_github(s: Snapshot, o: RenderOptions) -> str {
-    let out: str = ""
+priv fn render_github(r: Report, o: RenderOptions) -> str {
+    let cap: u64 = 48u64 + r.kind.len() + r.code.len() + r.message.len() + r.help.len() + r.url.len()
+    let out: str = std.text.with_capacity(cap)
     std.text.push(mut out, "::")
-    std.text.push(mut out, github_level(s.severity))
+    std.text.push(mut out, github_level(r.severity))
     let has_prop: bool = false
-    if !s.site.file.is_empty() {
+    let site: Site = Report.site(r)
+    if !site.file.is_empty() {
         if has_prop {
             std.text.push(mut out, ",")
         } else {
@@ -523,9 +630,10 @@ priv fn render_github(s: Snapshot, o: RenderOptions) -> str {
         }
         has_prop = true
         std.text.push(mut out, "file=")
-        push_github_escaped(mut out, s.site.file, true)
+        let file: str = clean_text(site.file, o)
+        push_github_escaped(mut out, file, true)
     }
-    if s.site.line > 0u32 {
+    if site.line > 0u32 {
         if has_prop {
             std.text.push(mut out, ",")
         } else {
@@ -533,9 +641,9 @@ priv fn render_github(s: Snapshot, o: RenderOptions) -> str {
         }
         has_prop = true
         std.text.push(mut out, "line=")
-        std.text.push_u64(mut out, s.site.line.to_u64())
+        std.text.push_u64(mut out, site.line.to_u64())
     }
-    if s.site.col > 0u32 {
+    if site.col > 0u32 {
         if has_prop {
             std.text.push(mut out, ",")
         } else {
@@ -543,10 +651,9 @@ priv fn render_github(s: Snapshot, o: RenderOptions) -> str {
         }
         has_prop = true
         std.text.push(mut out, "col=")
-        std.text.push_u64(mut out, s.site.col.to_u64())
+        std.text.push_u64(mut out, site.col.to_u64())
     }
-    let title: str = if !s.code.is_empty() { s.code.clone() } else { s.kind.clone() }
-    if !title.is_empty() {
+    if !r.code.is_empty() || !r.kind.is_empty() {
         if has_prop {
             std.text.push(mut out, ",")
         } else {
@@ -554,69 +661,104 @@ priv fn render_github(s: Snapshot, o: RenderOptions) -> str {
         }
         has_prop = true
         std.text.push(mut out, "title=")
+        let title: str = if !r.code.is_empty() { clean_text(r.code, o) } else { clean_text(r.kind, o) }
         push_github_escaped(mut out, title, true)
     }
     std.text.push(mut out, "::")
-    push_github_escaped(mut out, s.message, false)
-    if o.show_help && !s.help.is_empty() {
+    push_github_escaped(mut out, clean_text(r.message, o), false)
+    if o.show_help && !r.help.is_empty() {
         std.text.push(mut out, "\nhelp: ")
-        std.text.push(mut out, s.help)
+        push_clean(mut out, r.help, o)
     }
-    if o.show_url && !s.url.is_empty() {
+    if o.show_url && !r.url.is_empty() {
         std.text.push(mut out, "\nsee: ")
-        std.text.push(mut out, s.url)
+        push_clean(mut out, r.url, o)
     }
-    for f in s.context {
+    let nf: u64 = r.frames.len()
+    let fi: u64 = 0u64
+    while fi < nf {
+        let idx: u64 = nf - 1u64 - fi
         std.text.push(mut out, "\ncontext: ")
-        std.text.push(mut out, f.message)
-        let fs: str = Site.render(f.site)
+        push_clean(mut out, r.frames[idx].message, o)
+        let fs: str = clean_site(r.frames[idx].site, o)
         if !fs.is_empty() {
             std.text.push(mut out, "\n  at: ")
             std.text.push(mut out, fs)
         }
-        for a in f.attachments {
+        let ai: u64 = 0u64
+        while ai < r.frames[idx].attachments.len() {
             std.text.push(mut out, "\n  with: ")
-            std.text.push(mut out, a.key)
+            push_clean(mut out, r.frames[idx].attachments[ai].key, o)
             std.text.push(mut out, "=")
-            std.text.push(mut out, a.value)
+            push_clean(mut out, r.frames[idx].attachments[ai].value, o)
+            ai = ai + 1u64
         }
-        for n in f.notes {
+        let ni: u64 = 0u64
+        while ni < r.frames[idx].notes.len() {
             std.text.push(mut out, "\n  note: ")
-            std.text.push(mut out, n)
+            push_clean(mut out, r.frames[idx].notes[ni], o)
+            ni = ni + 1u64
         }
+        fi = fi + 1u64
     }
-    let top: Vec<Attachment> = render_top_attachments(s)
-    for a in top {
+    for a in r.attachments {
         std.text.push(mut out, "\nwith: ")
-        std.text.push(mut out, a.key)
+        push_clean(mut out, a.key, o)
         std.text.push(mut out, "=")
-        std.text.push(mut out, a.value)
+        push_clean(mut out, a.value, o)
     }
-    for n in s.notes {
+    for n in r.notes {
         std.text.push(mut out, "\nnote: ")
-        std.text.push(mut out, n)
+        push_clean(mut out, n, o)
     }
-    push_causes_lines(mut out, s.causes, o, "")
-    if o.backtrace && s.backtrace.len() > 0u64 {
+    push_causes_lines(mut out, r.causes, o, "")
+    if o.backtrace && r.bt.len() > 0u64 {
         std.text.push(mut out, "\nbacktrace:")
         let bi: u64 = 0u64
-        while bi < s.backtrace.len() {
+        while bi < r.bt.len() {
             std.text.push(mut out, "\n  #")
             std.text.push_u64(mut out, bi)
             std.text.push(mut out, " ")
-            std.text.push(mut out, s.backtrace[bi])
+            push_clean(mut out, r.bt[bi], o)
             bi = bi + 1u64
         }
     }
-    if s.retry.retryable {
+    if r.retry.retryable {
         std.text.push(mut out, "\n")
-        push_retry_text(mut out, s.retry)
+        push_retry_text(mut out, r.retry)
     }
     out
 }
 
+priv fn render_json_report(r: Report, o: RenderOptions) -> str {
+    let cap: u64 = 64u64 + r.kind.len() + r.code.len() + r.message.len() + r.help.len() + r.url.len() + r.payload.len()
+    let out: str = std.text.with_capacity(cap)
+    push_json_error(
+        mut out,
+        r.kind,
+        r.code,
+        r.severity,
+        r.message,
+        r.help,
+        r.url,
+        r.http,
+        r.retry,
+        r.causes,
+        r.frames,
+        true,
+        r.notes,
+        r.attachments,
+        r.attachments.len(),
+        r.bt,
+        o.backtrace,
+        r.payload,
+        o.max_text_bytes,
+    )
+    out
+}
+
 priv fn group_graphical(g: Group, o: RenderOptions) -> str {
-    let out: str = ""
+    let out: str = std.text.with_capacity(32u64 + g.errors.len() * 32u64)
     std.text.push(mut out, Severity.as_str(Group.severity(g)))
     std.text.push(mut out, ": ")
     std.text.push_u64(mut out, g.errors.len())

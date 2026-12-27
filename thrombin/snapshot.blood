@@ -72,6 +72,16 @@ priv fn push_json_str(mut out: str, s: str) -> () {
     std.text.push(mut out, "\"")
 }
 
+/// JSON string with the hardening byte cap applied (`0` = unlimited).
+priv fn push_json_str_max(mut out: str, s: str, max: u64) -> () {
+    if max == 0u64 {
+        push_json_str(mut out, s)
+    } else {
+        let c: str = clamp_text(s, max)
+        push_json_str(mut out, c)
+    }
+}
+
 priv fn hex_lower(n: u8) -> str {
     match n {
         0u8 => "0",
@@ -93,32 +103,38 @@ priv fn hex_lower(n: u8) -> str {
     }
 }
 
-priv fn push_json_str_array(mut out: str, xs: Vec<str>) -> () {
+priv fn push_json_str_array(mut out: str, xs: Vec<str>, max: u64) -> () {
     std.text.push(mut out, "[")
     let first: bool = true
-    for x in xs {
+    let i: u64 = 0u64
+    let n: u64 = xs.len()
+    while i < n {
         if !first {
             std.text.push(mut out, ",")
         }
         first = false
-        push_json_str(mut out, x)
+        push_json_str_max(mut out, xs[i], max)
+        i = i + 1u64
     }
     std.text.push(mut out, "]")
 }
 
-priv fn push_attachments_json(mut out: str, xs: Vec<Attachment>) -> () {
+priv fn push_attachments_json(mut out: str, xs: Vec<Attachment>, count: u64, max: u64) -> () {
     std.text.push(mut out, "[")
+    let n: u64 = if count > xs.len() { xs.len() } else { count }
+    let i: u64 = 0u64
     let first: bool = true
-    for a in xs {
+    while i < n {
         if !first {
             std.text.push(mut out, ",")
         }
         first = false
         std.text.push(mut out, "{\"key\":")
-        push_json_str(mut out, a.key)
+        push_json_str_max(mut out, xs[i].key, max)
         std.text.push(mut out, ",\"value\":")
-        push_json_str(mut out, a.value)
+        push_json_str_max(mut out, xs[i].value, max)
         std.text.push(mut out, "}")
+        i = i + 1u64
     }
     std.text.push(mut out, "]")
 }
@@ -133,15 +149,15 @@ priv fn push_retry_json(mut out: str, h: RetryHint) -> () {
     std.text.push(mut out, "}")
 }
 
-/// Top-level attachments exclude the ones already represented inside context frames.
-priv fn snapshot_top_attachments(s: Snapshot) -> Vec<Attachment> {
+/// How many leading entries of `s.attachments` are top-level (not frame-owned).
+priv fn snapshot_top_count(s: Snapshot) -> u64 {
     let total: u64 = s.attachments.len()
     let frame_total: u64 = 0u64
     for f in s.context {
         frame_total = frame_total + f.attachments.len()
     }
     if frame_total == 0u64 || frame_total > total {
-        return s.attachments.clone()
+        return total
     }
     let top_n: u64 = total - frame_total
     let idx: u64 = top_n
@@ -160,71 +176,123 @@ priv fn snapshot_top_attachments(s: Snapshot) -> Vec<Attachment> {
         }
     }
     if !ok || idx != total {
-        return s.attachments.clone()
+        return total
     }
-    let out: Vec<Attachment> = []
-    let i: u64 = 0u64
-    while i < top_n {
-        out.push(s.attachments[i].clone())
-        i = i + 1u64
-    }
-    out
+    top_n
 }
 
-pub fn Snapshot.json(s: Snapshot) -> str {
-    let out: str = ""
+/// Single-pass RFC 8259 writer shared by `Snapshot.json_with` and `Report.render_with(Json)`.
+/// `frames_reversed` is true for `Report.frames` (stored innermost first).
+priv fn push_json_error(
+    mut out: str,
+    kind: str,
+    code: str,
+    severity: Severity,
+    message: str,
+    help: str,
+    url: str,
+    http_status: u16,
+    retry: RetryHint,
+    causes: Vec<str>,
+    frames: Vec<Frame>,
+    frames_reversed: bool,
+    notes: Vec<str>,
+    attachments: Vec<Attachment>,
+    top_count: u64,
+    backtrace: Vec<str>,
+    include_bt: bool,
+    payload: str,
+    max: u64,
+) -> () {
     std.text.push(mut out, "{\"error\":{")
     std.text.push(mut out, "\"type\":")
-    push_json_str(mut out, s.kind)
+    push_json_str_max(mut out, kind, max)
     std.text.push(mut out, ",\"code\":")
-    push_json_str(mut out, s.code)
+    push_json_str_max(mut out, code, max)
     std.text.push(mut out, ",\"severity\":")
-    push_json_str(mut out, Severity.as_str(s.severity))
+    push_json_str(mut out, Severity.as_str(severity))
     std.text.push(mut out, ",\"message\":")
-    push_json_str(mut out, s.message)
+    push_json_str_max(mut out, message, max)
     std.text.push(mut out, ",\"help\":")
-    push_json_str(mut out, s.help)
+    push_json_str_max(mut out, help, max)
     std.text.push(mut out, ",\"url\":")
-    push_json_str(mut out, s.url)
+    push_json_str_max(mut out, url, max)
     std.text.push(mut out, ",\"http_status\":")
-    std.text.push_u64(mut out, s.http_status.to_u64())
+    std.text.push_u64(mut out, http_status.to_u64())
     std.text.push(mut out, ",\"retry\":")
-    push_retry_json(mut out, s.retry)
+    push_retry_json(mut out, retry)
     std.text.push(mut out, ",\"causes\":")
-    push_json_str_array(mut out, s.causes)
+    push_json_str_array(mut out, causes, max)
     std.text.push(mut out, ",\"context\":[")
     let first: bool = true
-    for f in s.context {
+    let nf: u64 = frames.len()
+    let fi: u64 = 0u64
+    while fi < nf {
+        let idx: u64 = if frames_reversed { nf - 1u64 - fi } else { fi }
         if !first {
             std.text.push(mut out, ",")
         }
         first = false
         std.text.push(mut out, "{\"message\":")
-        push_json_str(mut out, f.message)
+        push_json_str_max(mut out, frames[idx].message, max)
         std.text.push(mut out, ",\"site\":")
-        push_json_str(mut out, Site.render(f.site))
+        let site_text: str = Site.render(frames[idx].site)
+        push_json_str_max(mut out, site_text, max)
         std.text.push(mut out, ",\"attachments\":")
-        push_attachments_json(mut out, f.attachments)
+        push_attachments_json(mut out, frames[idx].attachments, frames[idx].attachments.len(), max)
         std.text.push(mut out, ",\"notes\":")
-        push_json_str_array(mut out, f.notes)
+        push_json_str_array(mut out, frames[idx].notes, max)
         std.text.push(mut out, "}")
+        fi = fi + 1u64
     }
     std.text.push(mut out, "]")
     std.text.push(mut out, ",\"notes\":")
-    push_json_str_array(mut out, s.notes)
+    push_json_str_array(mut out, notes, max)
     std.text.push(mut out, ",\"attachments\":")
-    let top: Vec<Attachment> = snapshot_top_attachments(s)
-    push_attachments_json(mut out, top)
-    if s.backtrace.len() > 0u64 {
+    push_attachments_json(mut out, attachments, top_count, max)
+    if include_bt && backtrace.len() > 0u64 {
         std.text.push(mut out, ",\"backtrace\":")
-        push_json_str_array(mut out, s.backtrace)
+        push_json_str_array(mut out, backtrace, max)
     }
     std.text.push(mut out, ",\"payload\":")
-    if s.payload.is_empty() {
+    if payload.is_empty() {
         std.text.push(mut out, "{}")
     } else {
-        std.text.push(mut out, s.payload)
+        std.text.push(mut out, payload)
     }
     std.text.push(mut out, "}}")
+}
+
+/// Full JSON document for a snapshot (`max_text_bytes == 0` means unlimited).
+pub fn Snapshot.json(s: Snapshot) -> str {
+    Snapshot.json_with(s, 0u64)
+}
+
+/// JSON document with every user-controlled metadata string clamped to `max_text_bytes`
+/// bytes on a UTF-8 boundary. The payload is emitted verbatim and stays valid JSON.
+pub fn Snapshot.json_with(s: Snapshot, max_text_bytes: u64) -> str {
+    let cap: u64 = 64u64 + s.kind.len() + s.message.len() + s.code.len() + s.help.len() + s.url.len() + s.payload.len()
+    let out: str = std.text.with_capacity(cap)
+    push_json_error(
+        mut out,
+        s.kind,
+        s.code,
+        s.severity,
+        s.message,
+        s.help,
+        s.url,
+        s.http_status,
+        s.retry,
+        s.causes,
+        s.context,
+        false,
+        s.notes,
+        s.attachments,
+        snapshot_top_count(s),
+        s.backtrace,
+        true,
+        s.payload,
+        max_text_bytes,
+    )
     out
 }
