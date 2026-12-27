@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="https://cdn.jsdelivr.net/gh/elcoosp/thrombin@main/docs/logo.png" alt="Thrombin Logo" width="300"/>
+  <img src="https://cdn.jsdelivr.net/gh/elcoosp/thrombin@main/docs/logo.png?v=4231393f" alt="Thrombin Logo" width="300"/>
   <p>
     <strong>Structured, typed error handling for the Blood language — derive once, render everywhere.</strong><br/>
     Thrombin turns a plain Blood enum into a diagnostic error with codes, help, severity, retry hints and causal chains, and adds an erased <code>Report</code> with context for the places where listing every failure type is painful. Render the same error as a terminal report, a log line, JSON or GitHub annotations, with sanitization on by default.
