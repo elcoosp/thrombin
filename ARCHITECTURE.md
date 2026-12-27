@@ -56,7 +56,7 @@ Verified against the pinned toolchain (`~/.blood/bin/blood`, 0.0.25) and existin
 | No `dyn`, no trait objects, no associated types, no generic trait methods. | Type erasure uses a concrete `Report` struct holding metadata and a JSON payload (§6). |
 | `std.Json` has `encode<T: Json>(T) -> str` and `decode<T: Json>(str) -> T fails { std.json.Bad }`. | Typed downcast re-decodes the stored payload with the concrete type at the call site. |
 | `std.meta` exposes field/variant attributes and `has_impl`, so a deriver can see what it is given. | The deriver is fully static: zero runtime reflection. |
-| `std.dbg_site()` is only legal as the immediate site of a diagnostic call; it cannot be wrapped in a helper. | Site capture is explicit: `Site.at(file, line, col)` via `.ctx_at`; `.ctx` records an unknown site (`Site {}`). GitHub output omits missing coordinates. |
+| `std.dbg_site()` is only legal as the immediate site of a diagnostic call; `@caller`/`std.Site` is refused as `not_built_yet` in 0.0.25 ("comes with the seed's std.Site"). | Site capture is explicit: `Site.at(file, line, col)` via `.ctx_at`; `.ctx` records an unknown site (`Site {}`). GitHub output omits missing coordinates. |
 | `std.log` has `Level`, `Field`, spans and `TraceId`/`SpanContext`. | `integrations/log.blood` and `integrations/otel.blood` are adapters over those types. |
 | `caps: []` disables host access (env, fs, stdio, clock). | The library is pure. Environment detection is passed in by the caller (`Capture.from_env(get)`). |
 | `std.text.show<T: Show>(T) -> str`, `.concat`, `std.bytes.Bytes` for byte buffers. | Renderers build into a buffer and return one owned `str`. |
@@ -729,10 +729,11 @@ order: collect per-index outcomes, then push in index order.
   path. No inherent impls exist in Blood.
 - **ADR-0004 — `@source` is texture, not magic.** Sources are identified by attribute, rendered via
   `Show`, and recursively chained when the schema statically shows `Diagnostic` for the field type.
-- **ADR-0005 — Explicit sites.** Blood 0.0.25 exposes `std.dbg_site()` only for immediate diagnostic
-  calls, so the library cannot capture caller coordinates inside `.ctx`. Sites are passed explicitly
-  with `.ctx_at(Site.at(file, line, col), msg)`; `.ctx` leaves the site unknown and renderers omit
-  missing coordinates. GitHub annotations degrade gracefully.
+- **ADR-0005 — Explicit sites.** Blood 0.0.25 refuses `@caller` as `not_built_yet` and exposes
+  `std.dbg_site()` only for immediate diagnostic calls, so the library cannot capture caller
+  coordinates inside `.ctx`. Sites are passed explicitly with `.ctx_at(Site.at(file, line, col), msg)`;
+  `.ctx` leaves the site unknown and renderers omit missing coordinates. GitHub annotations degrade
+  gracefully. Revisit when Blood ships `std.Site` (`site.blood`).
 - **ADR-0006 — Snapshot is the interop boundary.** `biopsy` and any future renderer consume
   `Snapshot`, never `Report` fields.
 - **ADR-0007 — Exit codes from severity.** 0 for Debug/Info/Warning, 1 for Error, 2 for Critical.

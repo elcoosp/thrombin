@@ -76,5 +76,5 @@ blood test bench --release --show-output
   other derived type exposes the reflexive identity `T.from(x)`. Multiple `@from` fields are refused.
 - `Report` materialises metadata and the JSON payload at the erasure boundary (Blood has no `dyn`).
 - Call sites record an explicit site with `Report.ctx_at(Site.at(file, line, col), msg)`; `.ctx`
-  leaves it unknown until Blood exposes a caller-location API.
+  leaves it unknown because Blood 0.0.25 refuses `@caller` as `not_built_yet` (waiting on std.Site).
 - Backtraces are explicit frames (`Report.bt` / `Capture` markers), not symbolicated stacks.

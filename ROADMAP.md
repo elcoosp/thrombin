@@ -168,7 +168,7 @@ Known v0.1 gaps (honest, documented):
 - Site capture is explicit via `Report.ctx_at(Site.at(...), ...)`; `.ctx` leaves the site unknown.
 - Backtrace support is explicit frames (`Report.bt`) + opt-in capture markers, not a symbolicated stack
   (Blood 0.0.25 has no stack-capture API).
-- Site capture remains explicit (`Report.ctx_at`); Blood 0.0.25's `@caller` feature requires a
-  `std.Site` type that the stdlib does not expose yet.
+- Site capture remains explicit (`Report.ctx_at`); Blood 0.0.25 refuses `@caller` as `not_built_yet`
+  ("comes with the seed's std.Site (site.blood)").
 - `RenderOptions.width` wraps Graphical/Compact/Github lines at the given byte width; `.backtrace`
   reveals explicit `Report.bt`/`ctx_with` frames in all handlers and in JSON (`backtrace` array).
