@@ -326,6 +326,8 @@ pub fn RenderOptions.default() -> RenderOptions
 pub fn RenderOptions.plain() -> RenderOptions
 pub fn RenderOptions.with_color(o: RenderOptions, color: bool) -> RenderOptions
 pub fn RenderOptions.with_backtrace(o: RenderOptions, on: bool) -> RenderOptions
+// `width` and `backtrace` are accepted for forward compatibility; v0.1 does not wrap lines and
+// renders backtrace data only through the explicit `integrations/backtrace` helpers.
 
 pub fn render<T: thrombin.Diagnostic + std.Show>(e: T, h: Handler) -> str
 pub fn render_with<T: thrombin.Diagnostic + std.Show>(e: T, h: Handler, o: RenderOptions) -> str
@@ -346,7 +348,7 @@ error[CFG-001]: config file /etc/app.toml not found
   with: path=/etc/app.toml
   caused by:
     1. unexpected end of file
-  retry: yes, in 250 ms (max 4 attempts)
+  retry: yes, in 500 ms (max 4 attempts)  // delay for the next attempt (backoff_ms 250 * 2^1)
 ```
 
 - `error[CODE]` / `warning[CODE]` / `critical[CODE]` … — the severity word (uppercase for
@@ -354,8 +356,14 @@ error[CFG-001]: config file /etc/app.toml not found
   `error: …`.
 - Column ordering is fixed: header line, `help:`, `see:`, `at:` (innermost known site first), then
   context frames outermost-first (`context: <message>` followed by its `at:`, `with:` sorted by
-  insertion order, `note:` lines), then `with:` for top-level attachments, `note:` for top-level
-  notes, then `caused by:` numbered list, then `retry:`.
+  insertion order, `note:` lines, indented four spaces), then `with:` for top-level attachments,
+  `note:` for top-level notes (two-space indent), then `caused by:` numbered list, then `retry:`.
+  Top-level attachments only; frame attachments stay inside their `context:` block.
+- `retry:` prints the delay `RetryHint.delay_ms(h, 2)` (the wait before the next attempt) and the
+  maximum attempt count. It is omitted when `retryable` is false.
+- ANSI colors (only when `color` is true): error/critical bold red (`ESC[1;31m`), warning bold yellow
+  (`ESC[1;33m`), debug/info bold cyan (`ESC[1;36m`), `help:`/`see:` labels cyan (`ESC[36m`), reset
+  `ESC[0m`. Plain output is byte-identical to colored output with sequences stripped.
 - Colors only wrap the severity word and the `help:`/`see:` labels when `color` is true. Plain output
   is identical to colored output with ANSI sequences stripped.
 
@@ -365,7 +373,8 @@ error[CFG-001]: config file /etc/app.toml not found
 CFG-001 error: config file /etc/app.toml not found | context: loading settings | path=/etc/app.toml | cause: unexpected end of file
 ```
 
-- Segments are `" | "`-separated. Empty segments are omitted. No newline at the end.
+- Segments are `" | "`-separated: header, then `context:`, `note:`, `with:`/`key=value`, `cause:`,
+  `retry:`. Empty segments are omitted; help/url are omitted in Compact. No newline at the end.
 
 **Json** (structured; one line, deterministic key order):
 
@@ -375,7 +384,7 @@ CFG-001 error: config file /etc/app.toml not found | context: loading settings |
 
 - `payload` is `{}` when the report was captured without Json (a `Report.from_meta`) and the raw
   decoded JSON value (verbatim) otherwise; typed (`render(e, .Json)`) path emits `{}`.
-- Strings are escaped per RFC 8259 (`\"`, `\\`, control characters as `\u00XX`).
+- Strings are escaped per RFC 8259 (`\"`, `\\`, control characters 0x00..=0x1f as lowercase `\u00xx`).
 - Booleans/numbers are not quoted. Key order is the order above, not map order.
 
 **Github** (GitHub Actions workflow annotations):
@@ -388,8 +397,8 @@ CFG-001 error: config file /etc/app.toml not found | context: loading settings |
   individually when unknown. `title` is the code when non-empty, else the error kind.
 - `%` → `%25`, `\r` → `%0D`, `\n` → `%0A` in the data; commas and colons in property values are
   escaped as `%2C` / `%3A`.
-- Help, URL, context, attachments, notes and causes follow as extra `::notice::` or plain lines only
-  when present (message itself stays on the annotation line).
+- Help, URL, context, attachments, notes and causes follow as plain lines only when present (the
+  message itself stays on the annotation line).
 - Severity mapping: Debug/Info → `::debug`, Warning → `::warning`, Error → `::error`,
   Critical → `::error`.
 
@@ -419,7 +428,8 @@ pub fn Snapshot.json(s: Snapshot) -> str
 ```
 
 `Snapshot` is the neutral interchange model: `biopsy` (or any other renderer) consumes it and never
-links against `Report` internals.
+links against `Report` internals. `Snapshot.json(s)` emits `{"error":{...}}` with the same shape and
+key order as the `Json` handler.
 
 ```blood
 @derive(Eq, Show)
@@ -442,8 +452,14 @@ pub fn ExplainRegistry.render(r: ExplainRegistry, code: str) -> str
 pub fn Report.explain(r: Report, reg: ExplainRegistry) -> str
 ```
 
-Lookup is by exact code (case-sensitive); unknown code renders a single-line "unknown error code"
-message. Registry errors are data, not failures.
+Lookup is by exact code (case-sensitive); unknown code renders the single line
+`unknown error code: CODE`. A known entry renders `CODE: Title`, then `summary`, `help: ...`,
+`see: ...` (empty parts omitted) with no trailing newline requirement. Registry errors are data,
+not failures. `Report.explain` looks up `Report.code(r)`.
+
+The `thrombin.cli` binary (`thrombin explain CODE` / `thrombin explain --list`) uses a built-in
+registry of THR-001..THR-003: usage or missing code exits 1, unknown code exits 2, a known code or
+`--list` exits 0.
 
 ### 4.7 `integrations/`
 
@@ -644,9 +660,12 @@ outermost first. `.with(k, v)` appends to the current outermost frame, creating 
 - `severity` = max by `Severity.weight` (empty → `Info`).
 - `exit_code` = `Severity.exit_code(severity)` (empty → 0).
 - `codes` = codes of all members in order, skipping `""`.
-- `render(Group, .Graphical)` prints a summary header `error: N errors` then each member rendered with
-  `Graphical` (blank line separated). `Compact` joins members with `" ; "`. `Json` emits
+- `render(Group, .Graphical)` prints a summary header `<severity>: N errors` (the group severity word,
+  e.g. `critical: 2 errors`) then each member rendered with `Graphical` (blank line separated).
+  `Compact` joins members with `" ; "`. `Json` emits
   `{"errors":[...members...],"count":N,"severity":"..."}`. `Github` concatenates members' annotations.
+  An empty group renders its header only (Graphical), `""` (Compact), `{"errors":[],"count":0,
+  "severity":"info"}` (Json).
 
 Groups are how structured-concurrency code folds results of `tasks`/`par_map` without losing errors or
 order: collect per-index outcomes, then push in index order.
