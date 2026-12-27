@@ -1,0 +1,462 @@
+namespace thrombin.fuzz
+
+@derive(Copy, thrombin.Error, Eq, std.Json)
+@thrombin.Error(url: "https://example.dev/fuzz/")
+pub enum InnerError {
+    @thrombin.Error(error: "out of range at column {col}", code: "FZ-101")
+    Range { col: u32 },
+}
+
+@derive(thrombin.Error, Eq, std.Json)
+@thrombin.Error(url: "https://example.dev/fuzz/")
+pub enum FuzzError {
+    @thrombin.Error(error: "missing key `{key}`", code: "FZ-001", help: "add the missing key to the config", http: 404)
+    Missing { key: str },
+
+    @thrombin.Error(error: "bad value for `{key}`: {reason}", code: "FZ-002", severity: "warning", http: 400)
+    Bad {
+        key: str,
+        @thrombin.Error(source: true)
+        reason: InnerError,
+    },
+
+    @thrombin.Error(error: "opaque failure: {detail}", code: "FZ-003", severity: "critical", retryable: true, backoff_ms: 25, max_attempts: 3)
+    Opaque { detail: str },
+}
+
+pub fn version() -> u64 {
+    1u64
+}
+
+priv fn edge(slot: u32, bucket: u8) -> coag.corpus.EdgeBucket {
+    coag.corpus.EdgeBucket { slot: slot, bucket: bucket }
+}
+
+priv fn violation(op: str, detail: str) -> coag.campaign.Coverage {
+    let id: verify.FailureId = verify.FailureId.in_suite("thrombin.fuzz", op, verify.FailureKind.Custom("invariant"))
+    coag.campaign.Coverage.fail(id, detail.clone())
+}
+
+priv fn has_control(s: str) -> bool {
+    let n: u64 = s.len()
+    let i: u64 = 0u64
+    while i < n {
+        let b: u8 = std.text.byte(s, i)
+        if b < 32u8 || b == 127u8 {
+            return true
+        }
+        if b == 194u8 && i + 1u64 < n {
+            let b2: u8 = std.text.byte(s, i + 1u64)
+            if b2 >= 128u8 && b2 <= 159u8 {
+                return true
+            }
+        }
+        i = i + 1u64
+    }
+    false
+}
+
+
+
+priv fn has_c0_render_control(s: str) -> bool {
+    let n: u64 = s.len()
+    let i: u64 = 0u64
+    while i < n {
+        let b: u8 = std.text.byte(s, i)
+        if (b < 32u8 && b != 10u8 && b != 9u8) || b == 127u8 {
+            return true
+        }
+        i = i + 1u64
+    }
+    false
+}
+
+priv fn has_forbidden_render_control(s: str) -> bool {
+    let n: u64 = s.len()
+    let i: u64 = 0u64
+    while i < n {
+        let b: u8 = std.text.byte(s, i)
+        if (b < 32u8 && b != 10u8 && b != 9u8) || b == 127u8 {
+            return true
+        }
+        if b == 194u8 && i + 1u64 < n {
+            let b2: u8 = std.text.byte(s, i + 1u64)
+            if b2 >= 128u8 && b2 <= 159u8 {
+                return true
+            }
+        }
+        i = i + 1u64
+    }
+    false
+}
+
+priv fn chunk_pool() -> Vec<str> {
+    [
+        "plain",
+        "",
+        "a:b,c%",
+        "\x1b[31mred\x1b[0m",
+        "line\nbreak\t",
+        "quote\"slash\\",
+        "é🙂",
+        "\u{0085}next",
+        "\u{009b}[31m",
+        "key=value",
+    ]
+}
+
+priv fn draw_chunks(mut tape: std.Tape, max_parts: u64) -> str {
+    let pool: Vec<str> = chunk_pool()
+    let parts: u64 = tape.uint_span(0u64, max_parts)
+    let out: str = ""
+    let i: u64 = 0u64
+    while i < parts {
+        let idx: u64 = tape.pick(pool.len())
+        out = out.concat(pool[idx])
+        i = i + 1u64
+    }
+    out
+}
+
+priv fn make_error(mut tape: std.Tape) -> FuzzError {
+    let variant: u64 = tape.pick(3u64)
+    if variant == 0u64 {
+        let key: str = tape.ascii(10u64)
+        return FuzzError.Missing { key: key }
+    }
+    if variant == 1u64 {
+        let key: str = tape.ascii(8u64)
+        let col: u64 = tape.uint_span(0u64, 1000u64)
+        return FuzzError.Bad { key: key, reason: InnerError.Range { col: col.to_u32() } }
+    }
+    let detail: str = tape.ascii(16u64)
+    FuzzError.Opaque { detail: detail }
+}
+
+@derive(Copy)
+pub struct ReportRoundTripTarget {}
+
+impl coag.campaign.Target for ReportRoundTripTarget {
+    fn name() -> str { "thrombin-report-roundtrip" }
+    fn run(mut tape: std.Tape, mut ctx: coag.campaign.Ctx) -> coag.campaign.Coverage {
+        let err: FuzzError = make_error(mut tape)
+        let expected_code: str = match err {
+            FuzzError.Missing { .. } => "FZ-001",
+            FuzzError.Bad { .. } => "FZ-002",
+            FuzzError.Opaque { .. } => "FZ-003",
+        }
+        let r: thrombin.Report = thrombin.Report.from<FuzzError>(err)
+        let ctx_n: u64 = tape.uint_span(0u64, 4u64)
+        let with_n: u64 = tape.uint_span(0u64, 4u64)
+        let note_n: u64 = tape.uint_span(0u64, 4u64)
+        let cond: bool = tape.bool()
+        let i0: u64 = 0u64
+        while i0 < ctx_n {
+            let msg: str = tape.ascii(8u64)
+            let r2: thrombin.Report = thrombin.Report.ctx(move r, msg)
+            r = r2
+            i0 = i0 + 1u64
+        }
+        let i1: u64 = 0u64
+        while i1 < with_n {
+            let k: str = tape.ascii(4u64)
+            let v: str = tape.ascii(8u64)
+            let r2: thrombin.Report = thrombin.Report.with(move r, k, v)
+            r = r2
+            i1 = i1 + 1u64
+        }
+        let i2: u64 = 0u64
+        while i2 < note_n {
+            let text: str = tape.ascii(8u64)
+            let r2: thrombin.Report = thrombin.Report.note(move r, text)
+            r = r2
+            i2 = i2 + 1u64
+        }
+        let r2: thrombin.Report = thrombin.Report.when(move r, cond, "conditional note")
+        r = r2
+        let expected_notes: u64 = note_n + if cond { 1u64 } else { 0u64 }
+        let edges: Vec<coag.corpus.EdgeBucket> = [
+            edge(100u32 + expected_code.len().to_u32(), 1u8),
+            edge(120u32 + ctx_n.to_u32(), 1u8),
+            edge(130u32 + with_n.to_u32(), 1u8),
+            edge(140u32 + expected_notes.to_u32(), 1u8),
+            edge(150u32, if cond { 1u8 } else { 2u8 }),
+        ]
+        if thrombin.Report.code(r) != expected_code {
+            return violation("report-code", "Report.code diverged from derived code")
+        }
+        if thrombin.Report.kind(r).is_empty() {
+            return violation("report-kind", "Report.kind was empty")
+        }
+        if thrombin.Report.message(r).is_empty() {
+            return violation("report-message", "Report.message was empty")
+        }
+        if thrombin.Report.payload(r).is_empty() {
+            return violation("report-payload", "Report.from payload was empty")
+        }
+        if thrombin.Report.context(r).len() != ctx_n {
+            return violation("report-context", "context frame count mismatch")
+        }
+        if thrombin.Report.attachments(r).len() != with_n {
+            return violation("report-attachments", "attachment count mismatch")
+        }
+        if thrombin.Report.notes(r).len() != expected_notes {
+            return violation("report-notes", "note count mismatch")
+        }
+        if thrombin.Report.exit_code(r) != thrombin.Severity.exit_code(thrombin.Report.severity(r)) {
+            return violation("report-exit", "exit_code disagrees with severity")
+        }
+        if !thrombin.Report.is<FuzzError>(r) {
+            return violation("report-is", "Report.is missed the derived error")
+        }
+        let taken: Option<FuzzError> = thrombin.Report.take<FuzzError>(move r)
+        match taken {
+            .Some(got) => if got != err { return violation("report-take", "Report.take returned a different value") },
+            .None => return violation("report-take", "Report.take returned None"),
+        }
+        coag.campaign.Coverage.hit(move edges)
+    }
+}
+
+@derive(Copy)
+pub struct RenderInvariantTarget {}
+
+impl coag.campaign.Target for RenderInvariantTarget {
+    fn name() -> str { "thrombin-render-invariants" }
+    fn run(mut tape: std.Tape, mut ctx: coag.campaign.Ctx) -> coag.campaign.Coverage {
+        let key: str = draw_chunks(mut tape, 3u64)
+        let detail: str = draw_chunks(mut tape, 3u64)
+        let ctx_msg: str = draw_chunks(mut tape, 2u64)
+        let variant: u64 = tape.pick(3u64)
+        let err: FuzzError = if variant == 0u64 {
+            FuzzError.Missing { key: key.clone() }
+        } else if variant == 1u64 {
+            FuzzError.Bad { key: key.clone(), reason: InnerError.Range { col: tape.uint_span(0u64, 1000u64).to_u32() } }
+        } else {
+            FuzzError.Opaque { detail: detail.clone() }
+        }
+        let r0: thrombin.Report = thrombin.Report.from<FuzzError>(err)
+        let r1: thrombin.Report = thrombin.Report.ctx_at(move r0, thrombin.Site.at(ctx_msg.clone(), 12u32, 4u32), ctx_msg)
+        let r2: thrombin.Report = thrombin.Report.note(move r1, detail)
+        let r: thrombin.Report = thrombin.Report.with(move r2, key, detail)
+        let widths: Vec<u32> = [0u32, 8u32, 16u32, 40u32, 80u32]
+        let width: u32 = widths[tape.pick(widths.len())]
+        let color: bool = tape.bool()
+        let sanitize: bool = tape.bool()
+        let o: thrombin.RenderOptions = thrombin.RenderOptions {
+            color: color,
+            sanitize: sanitize,
+            width: width,
+            max_text_bytes: if tape.bool() { 16u64 } else { 0u64 },
+            backtrace: tape.bool(),
+            ..thrombin.RenderOptions.default()
+        }
+        let g1: str = thrombin.Report.render_with(r, thrombin.Handler.Graphical, o)
+        let g2: str = thrombin.Report.render_with(r, thrombin.Handler.Graphical, o)
+        let c1: str = thrombin.Report.render_with(r, thrombin.Handler.Compact, o)
+        let c2: str = thrombin.Report.render_with(r, thrombin.Handler.Compact, o)
+        let j1: str = thrombin.Report.render_with(r, thrombin.Handler.Json, o)
+        let j2: str = thrombin.Report.render_with(r, thrombin.Handler.Json, o)
+        let h1: str = thrombin.Report.render_with(r, thrombin.Handler.Github, o)
+        let h2: str = thrombin.Report.render_with(r, thrombin.Handler.Github, o)
+        let edges: Vec<coag.corpus.EdgeBucket> = [
+            edge(200u32 + variant.to_u32() * 8u32 + width, 1u8),
+            edge(260u32, if color { 1u8 } else { 2u8 }),
+            edge(270u32, if sanitize { 1u8 } else { 2u8 }),
+            edge(280u32 + o.max_text_bytes.to_u32(), 1u8),
+        ]
+        if g1 != g2 || c1 != c2 || j1 != j2 || h1 != h2 {
+            return violation("render-determinism", "two renders of the same report differed")
+        }
+        if g1.is_empty() || c1.is_empty() || j1.is_empty() || h1.is_empty() {
+            return violation("render-empty", "a renderer returned an empty report")
+        }
+        if sanitize && !color {
+            if has_forbidden_render_control(g1) {
+                return violation("render-sanitize", "graphical leaked a control byte with sanitize on")
+            }
+            if has_forbidden_render_control(c1) {
+                return violation("render-sanitize", "compact leaked a control byte with sanitize on")
+            }
+            if has_forbidden_render_control(h1) {
+                return violation("render-sanitize", "github leaked a control byte with sanitize on")
+            }
+            if has_c0_render_control(j1) {
+                return violation("render-sanitize", "json leaked a C0 control byte with sanitize on")
+            }
+        }
+        coag.campaign.Coverage.hit(move edges)
+    }
+}
+
+@derive(Copy)
+pub struct SanitizeClampTarget {}
+
+impl coag.campaign.Target for SanitizeClampTarget {
+    fn name() -> str { "thrombin-sanitize-clamp" }
+    fn run(mut tape: std.Tape, mut ctx: coag.campaign.Ctx) -> coag.campaign.Coverage {
+        let s: str = draw_chunks(mut tape, 6u64)
+        let max_choices: Vec<u64> = [0u64, 1u64, 2u64, 3u64, 4u64, 8u64, 16u64, 64u64]
+        let max: u64 = max_choices[tape.pick(max_choices.len())]
+        let clean: str = thrombin.sanitize_text(s)
+        let cl: str = thrombin.clamp_text(clean, max)
+        let edges: Vec<coag.corpus.EdgeBucket> = [
+            edge(300u32 + max.to_u32(), 1u8),
+            edge(320u32, if has_control(s) { 1u8 } else { 2u8 }),
+        ]
+        if has_control(clean) {
+            return violation("sanitize-control", "sanitize_text left a control byte")
+        }
+        if thrombin.sanitize_text(clean) != clean {
+            return violation("sanitize-idempotent", "sanitize_text is not idempotent")
+        }
+        if max > 0u64 && cl.len() > max {
+            return violation("clamp-limit", "clamp_text exceeded its byte limit")
+        }
+        if thrombin.clamp_text(cl, max) != cl {
+            return violation("clamp-idempotent", "clamp_text is not idempotent")
+        }
+        coag.campaign.Coverage.hit(move edges)
+    }
+}
+
+@derive(Copy)
+pub struct GroupAggregateTarget {}
+
+impl coag.campaign.Target for GroupAggregateTarget {
+    fn name() -> str { "thrombin-group-aggregate" }
+    fn run(mut tape: std.Tape, mut ctx: coag.campaign.Ctx) -> coag.campaign.Coverage {
+        let n: u64 = tape.uint_span(1u64, 6u64)
+        let g: thrombin.Group = thrombin.Group.new()
+        let max_w: u8 = 0u8
+        let i: u64 = 0u64
+        while i < n {
+            let err: FuzzError = make_error(mut tape)
+            let r: thrombin.Report = thrombin.Report.from<FuzzError>(err)
+            let w: u8 = thrombin.Severity.weight(thrombin.Report.severity(r))
+            if w > max_w {
+                max_w = w
+            }
+            thrombin.Group.push(mut g, move r)
+            i = i + 1u64
+        }
+        let edges: Vec<coag.corpus.EdgeBucket> = [
+            edge(340u32 + n.to_u32(), 1u8),
+            edge(350u32 + max_w.to_u32(), 1u8),
+        ]
+        if thrombin.Group.len(g) != n {
+            return violation("group-len", "Group.len disagreed with pushed count")
+        }
+        if thrombin.Group.codes(g).len() != n {
+            return violation("group-codes", "Group.codes length mismatch")
+        }
+        if thrombin.Severity.weight(thrombin.Group.severity(g)) != max_w {
+            return violation("group-severity", "Group.severity is not the max pushed severity")
+        }
+        let other: thrombin.Group = thrombin.Group.new()
+        let last: thrombin.Report = thrombin.Report.from_message("extra")
+        thrombin.Group.push(mut other, move last)
+        let before: u64 = thrombin.Group.len(g)
+        thrombin.Group.merge(mut g, move other)
+        if thrombin.Group.len(g) != before + 1u64 {
+            return violation("group-merge", "Group.merge did not add the other group's reports")
+        }
+        let gh: str = thrombin.Group.render(g, thrombin.Handler.Graphical)
+        let gc: str = thrombin.Group.render(g, thrombin.Handler.Compact)
+        let gj: str = thrombin.Group.render(g, thrombin.Handler.Json)
+        let gg: str = thrombin.Group.render(g, thrombin.Handler.Github)
+        if gh.is_empty() || gc.is_empty() || gj.is_empty() || gg.is_empty() {
+            return violation("group-render", "a group renderer returned an empty string")
+        }
+        coag.campaign.Coverage.hit(move edges)
+    }
+}
+
+pub fn run_campaigns(
+    seed: u64,
+    max_execs: u64,
+    workers: u64,
+    corpus_root: str,
+    ledger: str,
+) -> Vec<coag.campaign.Run> needs { std.tasks.Tasks, std.sys.Fs, std.sys.Clock, std.sys.Env } fails { coag.campaign.Error } {
+    let runs: Vec<coag.campaign.Run> = []
+    let o1: coag.campaign.Options = coag.campaign.Options {
+        name: "thrombin-report-roundtrip",
+        seed: seed,
+        workers: workers,
+        max_execs: max_execs,
+        stop_on_failure: true,
+        corpus: coag.corpus.Options { dir: corpus_root.concat("/report-roundtrip"), max_entries: 2048u64 },
+        fitness: coag.fit.Schedule { mode: .Fast },
+        ledger: ledger.clone(),
+    }
+    runs.push(coag.campaign.run<ReportRoundTripTarget>(o1)?)
+    let o2: coag.campaign.Options = coag.campaign.Options {
+        name: "thrombin-render-invariants",
+        seed: seed ^ 0x1111u64,
+        workers: workers,
+        max_execs: max_execs,
+        stop_on_failure: true,
+        corpus: coag.corpus.Options { dir: corpus_root.concat("/render-invariants"), max_entries: 2048u64 },
+        fitness: coag.fit.Schedule { mode: .Fast },
+        ledger: ledger.clone(),
+    }
+    runs.push(coag.campaign.run<RenderInvariantTarget>(o2)?)
+    let o3: coag.campaign.Options = coag.campaign.Options {
+        name: "thrombin-sanitize-clamp",
+        seed: seed ^ 0x2222u64,
+        workers: workers,
+        max_execs: max_execs,
+        stop_on_failure: true,
+        corpus: coag.corpus.Options { dir: corpus_root.concat("/sanitize-clamp"), max_entries: 2048u64 },
+        fitness: coag.fit.Schedule { mode: .Fast },
+        ledger: ledger.clone(),
+    }
+    runs.push(coag.campaign.run<SanitizeClampTarget>(o3)?)
+    let o4: coag.campaign.Options = coag.campaign.Options {
+        name: "thrombin-group-aggregate",
+        seed: seed ^ 0x3333u64,
+        workers: workers,
+        max_execs: max_execs,
+        stop_on_failure: true,
+        corpus: coag.corpus.Options { dir: corpus_root.concat("/group-aggregate"), max_entries: 2048u64 },
+        fitness: coag.fit.Schedule { mode: .Fast },
+        ledger: ledger.clone(),
+    }
+    runs.push(coag.campaign.run<GroupAggregateTarget>(o4)?)
+    runs
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Stdio } {
+    provide { std.tasks.Tasks = std.tasks.PoolTasks } {
+        let runs: Vec<coag.campaign.Run> = thrombin.fuzz.run_campaigns(
+            0x7A0B_1E5Cu64,
+            4096u64,
+            4u64,
+            ".coag/thrombin-corpus",
+            "ledger/thrombin.jsonl",
+        ) catch {
+            coag.campaign.Error.Store { .. } => return 1u8,
+            coag.campaign.Error.Ledger { .. } => return 1u8,
+            coag.campaign.Error.InvalidOptions { .. } => return 1u8,
+        }
+        let failed: u64 = 0u64
+        let i: u64 = 0u64
+        while i < runs.len() {
+            let run: coag.campaign.Run = runs[i]
+            let line: str = "campaign #${std.text.show(i)} execs=${std.text.show(run.stats.execs)} failures=${std.text.show(run.stats.failures)} novel_edges=${std.text.show(run.stats.novel_edges)}\n"
+            std.sys.Stdio.write_out(line) catch { std.sys.IoError { .. } => return 1u8 }
+            let j: u64 = 0u64
+            while j < run.failures.len() {
+                let w: coag.campaign.Witness = run.failures[j]
+                let fline: str = "  failure: ${verify.FailureId.text(w.id)} — ${w.detail}\n"
+                std.sys.Stdio.write_out(fline) catch { std.sys.IoError { .. } => return 1u8 }
+                j = j + 1u64
+            }
+            failed = failed + run.stats.failures
+            i = i + 1u64
+        }
+        if failed > 0u64 { return 2u8 }
+        0u8
+    }
+}

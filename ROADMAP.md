@@ -152,6 +152,7 @@ All lanes landed on `main` and are green on Blood 0.0.25:
 | C — render + snapshot + explain | done | `render_tests.blood` + `explain_tests.blood` (G3), 38 tests / 95 asserts |
 | D — integrations + CLI | done | `integrations_tests.blood` (G4), 22 tests; CLI verified by `blood run` |
 | E — examples + bench + README | done | `examples/config`, `examples/report`, `bench/bench.blood`, README numbers |
+| F — coag fuzz harness | done | `fuzz/` (4 targets, gate G9), `ledger/thrombin.jsonl`, README Fuzzing |
 
 Final workspace check: `blood check` clean, `blood lint` 0 findings, `blood test` 185/185 passed.
 

@@ -1,0 +1,102 @@
+namespace thrombin.fuzz.tests
+
+test "gate G9: derived diagnostics expose their metadata and sources" {
+    let missing: thrombin.fuzz.FuzzError = thrombin.fuzz.FuzzError.Missing { key: "port" }
+    assert missing.code() == "FZ-001"
+    assert missing.help() == "add the missing key to the config"
+    assert missing.causes().len() == 0u64
+    let bad: thrombin.fuzz.FuzzError = thrombin.fuzz.FuzzError.Bad {
+        key: "port",
+        reason: thrombin.fuzz.InnerError.Range { col: 7u32 },
+    }
+    assert bad.code() == "FZ-002"
+    assert bad.severity() == thrombin.Severity.Warning
+    assert bad.causes().len() == 1u64
+    let opaque: thrombin.fuzz.FuzzError = thrombin.fuzz.FuzzError.Opaque { detail: "boom" }
+    assert opaque.severity() == thrombin.Severity.Critical
+    assert opaque.http_status() == 500u16
+    assert opaque.retry().retryable == true
+}
+
+test "gate G9: Report keeps derived metadata through context and downcasts back" {
+    let err: thrombin.fuzz.FuzzError = thrombin.fuzz.FuzzError.Bad {
+        key: "timeout",
+        reason: thrombin.fuzz.InnerError.Range { col: 12u32 },
+    }
+    let r0: thrombin.Report = thrombin.Report.from<thrombin.fuzz.FuzzError>(err)
+    let r1: thrombin.Report = thrombin.Report.ctx(move r0, "loading config")
+    let r2: thrombin.Report = thrombin.Report.with(move r1, "path", "/etc/app.toml")
+    let r3: thrombin.Report = thrombin.Report.note(move r2, "check the key")
+    assert thrombin.Report.is<thrombin.fuzz.FuzzError>(r3)
+    assert thrombin.Report.context(r3).len() == 1u64
+    assert thrombin.Report.attachments(r3).len() == 1u64
+    assert thrombin.Report.notes(r3).len() == 1u64
+    match thrombin.Report.take<thrombin.fuzz.FuzzError>(move r3) {
+        .Some(got) => assert got == err,
+        .None => assert false,
+    }
+}
+
+test "gate G9: sanitize and clamp hold on hostile text" {
+    let hostile: str = "\x1b[31mred\x00\n\u{009b}quote\"%:,"
+    let clean: str = thrombin.sanitize_text(hostile)
+    assert clean.contains("\\u001b") == true
+    assert thrombin.sanitize_text(clean) == clean
+    let clamped: str = thrombin.clamp_text(clean, 16u64)
+    assert clamped.len() <= 16u64
+}
+
+test "gate G9: coag campaigns over thrombin invariants find no failures" {
+    provide { std.sys.MemFs } {
+        provide { std.sys.Clock.Live } {
+            provide { std.sys.SystemEnv } {
+                provide { std.tasks.Tasks = std.tasks.PoolTasks } {
+                    let runs: Vec<coag.campaign.Run> = thrombin.fuzz.run_campaigns(
+                        0x7A0B_1E5Cu64,
+                        256u64,
+                        2u64,
+                        "/fuzz-corpus",
+                        "/ledger.jsonl",
+                    )?
+                    assert runs.len() == 4u64
+                    let summary: str = ""
+                    let i: u64 = 0u64
+                    while i < runs.len() {
+                        let run: coag.campaign.Run = runs[i]
+                        let j: u64 = 0u64
+                        while j < run.failures.len() {
+                            summary = summary.concat("#${std.text.show(i)} ${verify.FailureId.text(run.failures[j].id)}: ${run.failures[j].detail} | ")
+                            j = j + 1u64
+                        }
+                        assert run.stats.failures == 0u64
+                        i = i + 1u64
+                    }
+                    assert summary == ""
+                }
+            }
+        }
+    }
+}
+
+test "gate G9: campaigns emit one ledger line per target" {
+    provide { std.sys.MemFs } {
+        provide { std.sys.Clock.Live } {
+            provide { std.sys.SystemEnv } {
+                provide { std.tasks.Tasks = std.tasks.PoolTasks } {
+                    let runs: Vec<coag.campaign.Run> = thrombin.fuzz.run_campaigns(
+                        0x7A0B_1E09u64,
+                        64u64,
+                        1u64,
+                        "/fuzz-corpus-2",
+                        "/ledger.jsonl",
+                    )?
+                    assert runs.len() == 4u64
+                    let text: str = std.sys.Fs.read_text("/ledger.jsonl")?
+                    assert text.len() > 0u64
+                    assert text.contains("thrombin-report-roundtrip") == true
+                    assert text.contains("thrombin-group-aggregate") == true
+                }
+            }
+        }
+    }
+}

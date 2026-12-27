@@ -7,13 +7,14 @@
   <p>
     <a href="https://github.com/elcoosp/thrombin/actions/workflows/ci.yml"><img src="https://github.com/elcoosp/thrombin/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"/></a>
     <a href="https://github.com/elcoosp/thrombin"><img src="https://cdn.jsdelivr.net/gh/elcoosp/thrombin@main/docs/badges/blood.svg" alt="Blood 0.0.25"/></a>
-    <a href="https://github.com/elcoosp/thrombin"><img src="https://cdn.jsdelivr.net/gh/elcoosp/thrombin@main/docs/badges/tests.svg" alt="185 tests passing"/></a>
+    <a href="https://github.com/elcoosp/thrombin"><img src="https://cdn.jsdelivr.net/gh/elcoosp/thrombin@main/docs/badges/tests.svg" alt="190 tests passing"/></a>
     <a href="https://github.com/elcoosp/thrombin/blob/main/LICENSE"><img src="https://cdn.jsdelivr.net/gh/elcoosp/thrombin@main/docs/badges/license.svg" alt="MIT license"/></a>
   </p>
   <p>
     <a href="#quickstart">Quickstart</a> •
     <a href="#usage">Usage</a> •
     <a href="#benchmarks">Benchmarks</a> •
+    <a href="#fuzzing">Fuzzing</a> •
     <a href="#how-it-works">How it works</a> •
     <a href="ARCHITECTURE.md">Architecture</a>
   </p>
@@ -49,7 +50,7 @@ error[CFG-002]: invalid value for server.port: expected `number` at column 12
     1. expected `number` at column 12
 ```
 
-Run the whole suite with `blood check && blood lint && blood test` (185 tests).
+Run the whole suite with `blood check && blood lint && blood test` (190 tests).
 
 ## Features
 
@@ -161,6 +162,40 @@ blood test bench --release --show-output
 | `Report.take` hit / miss | 5,000 | 36.7 / 27.5 |
 
 The typed path stays allocation-free until display. The erasure boundary (`Report.from`) materialises metadata and the JSON payload once; renderers read the report directly without cloning it. Timings vary with machine load; the complete workload list and security threat table are in [docs/hardening.md](docs/hardening.md).
+
+## Fuzzing
+
+The `fuzz/` workspace member dogfoods [coag](https://github.com/elcoosp/coag), Blood's fuzzing and
+property-campaign runner, against thrombin's public invariants. The `thrombin` library package stays
+at `caps: []` with zero dependencies; only `thrombin.fuzz` depends on coag, pinned to the GitHub
+commit `9dfef5af57bc9e0b97fbc8104fbfd1c13f42319f` in `fuzz/package.blood` and `package.lock`.
+
+Four coag targets run in parallel worker campaigns:
+
+| Target | Invariants checked |
+|---|---|
+| `thrombin-report-roundtrip` | derived metadata survives context/attachments/notes, `Report.is`/`Report.take` return the original error, exit code matches severity |
+| `thrombin-render-invariants` | all four handlers are deterministic and non-empty; sanitize on with color off leaks no control bytes |
+| `thrombin-sanitize-clamp` | `sanitize_text` removes and is idempotent on hostile C0/C1/DEL input; `clamp_text` respects its byte ceiling and is idempotent |
+| `thrombin-group-aggregate` | group length, codes, max severity, merge counts and all four group renderers agree |
+
+Run the light CI gate (4 targets × 256 executions each, 2 workers):
+
+```bash
+blood test -k 'gate G9'
+```
+
+Run the full reference campaign (4 targets × 4096 executions each, 4 workers, writes the ledger):
+
+```bash
+blood run thrombin.fuzz.main
+```
+
+The committed reference run is in [ledger/thrombin.jsonl](ledger/thrombin.jsonl): 16,384 executions,
+0 failures, every verdict `Sampled` (novel edges 18 / 14 / 10 / 9). The fuzz harness also surfaced a
+packaging bug upstream in coag (sub-packages declared `caps: []` so external consumers could not
+grant the capabilities their own code needed, [elcoosp/coag#2](https://github.com/elcoosp/coag/issues/2)),
+fixed upstream at the pinned SHA. No thrombin invariant failed.
 
 ## Status and support
 

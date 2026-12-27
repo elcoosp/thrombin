@@ -21,3 +21,6 @@ jobs:
           blood check
           blood lint
           blood test
+      - name: Fuzz gate (coag G9)
+        run: |
+          blood test -k 'gate G9'
