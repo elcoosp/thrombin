@@ -1,0 +1,44 @@
+/// Neutral interchange model consumed by renderers and external tools (biopsy, OTel, MCP).
+namespace thrombin
+
+@derive(Eq, Show)
+pub struct Snapshot {
+    pub kind: str,
+    pub message: str,
+    pub code: str,
+    pub severity: Severity,
+    pub help: str,
+    pub url: str,
+    pub retry: RetryHint,
+    pub http_status: u16,
+    pub causes: Vec<str>,
+    pub context: Vec<Frame>,
+    pub attachments: Vec<Attachment>,
+    pub notes: Vec<str>,
+    pub payload: str,
+    pub site: Site,
+}
+
+pub fn Report.snapshot(r: Report) -> Snapshot {
+    Snapshot {
+        kind: Report.kind(r),
+        message: Report.message(r),
+        code: Report.code(r),
+        severity: Report.severity(r),
+        help: Report.help(r),
+        url: Report.url(r),
+        retry: Report.retry(r),
+        http_status: Report.http_status(r),
+        causes: Report.causes(r),
+        context: Report.context(r),
+        attachments: Report.attachments(r),
+        notes: Report.notes(r),
+        payload: Report.payload(r),
+        site: Report.site(r),
+    }
+}
+
+pub fn Snapshot.json(s: Snapshot) -> str {
+    let _ = s
+    ""
+}

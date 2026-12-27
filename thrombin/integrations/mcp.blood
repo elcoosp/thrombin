@@ -1,0 +1,13 @@
+/// JSON-RPC / MCP error envelope adapter. Owned by lane D.
+namespace thrombin
+
+pub fn Report.jsonrpc_code(r: Report) -> i64 {
+    let _ = r
+    -32603
+}
+
+pub fn Report.jsonrpc(move r: Report, id: str) -> str {
+    let _ = r
+    let _ = id
+    ""
+}

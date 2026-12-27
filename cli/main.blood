@@ -1,0 +1,6 @@
+/// `thrombin explain CODE` CLI. Owned by lane D.
+namespace thrombin.cli
+
+pub fn main() -> u8 {
+    0u8
+}

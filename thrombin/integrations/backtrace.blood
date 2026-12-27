@@ -1,0 +1,23 @@
+/// Opt-in site/backtrace frame capture. Owned by lane D.
+namespace thrombin
+
+@derive(Copy, Eq, Show)
+pub struct Capture {
+    pub site: bool = true,
+    pub backtrace: bool = false,
+}
+
+pub fn Capture.from_env(get: fn(str) -> Option<str>) -> Capture {
+    let _ = get
+    Capture { site: true, backtrace: false }
+}
+
+pub fn Report.ctx_with(move r: Report, msg: str, c: Capture) -> Report {
+    let _ = c
+    Report.ctx(move r, msg)
+}
+
+pub fn Report.bt(move r: Report, frame: str) -> Report {
+    let _ = frame
+    r
+}

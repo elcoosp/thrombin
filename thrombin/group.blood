@@ -1,0 +1,34 @@
+/// Deterministic multi-error aggregation. Owned by lane B.
+namespace thrombin
+
+pub struct Group {
+    pub errors: Vec<Report>,
+}
+
+pub fn Group.new() -> Group {
+    Group { errors: [] }
+}
+
+pub fn Group.push(mut g: Group, move r: Report) -> () {
+    g.errors.push(move r)
+}
+
+pub fn Group.len(g: Group) -> u64 {
+    g.errors.len()
+}
+
+pub fn Group.is_empty(g: Group) -> bool {
+    g.errors.len() == 0u64
+}
+
+pub fn Group.severity(g: Group) -> Severity {
+    let s: Severity = Severity.Info
+    for e in g.errors {
+        s = Severity.max(s, Report.severity(e))
+    }
+    s
+}
+
+pub fn Group.exit_code(g: Group) -> u8 {
+    Severity.exit_code(Group.severity(g))
+}

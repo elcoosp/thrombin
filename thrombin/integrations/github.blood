@@ -1,0 +1,6 @@
+/// GitHub Actions workflow annotation adapter. Owned by lane D.
+namespace thrombin
+
+pub fn Report.github(r: Report) -> str {
+    Report.render(r, Handler.Github)
+}

@@ -1,0 +1,6 @@
+/// Benchmarks for the happy path, error construction, Report, and renders. Owned by lane E.
+namespace bench
+
+test "placeholder bench loads" {
+    assert 1u64 == 1u64
+}

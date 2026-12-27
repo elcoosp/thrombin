@@ -1,0 +1,19 @@
+/// OpenTelemetry severity + log record adapter. Owned by lane D.
+namespace thrombin
+
+pub fn Severity.otel_number(s: Severity) -> u8 {
+    match s {
+        Severity.Debug => 5u8,
+        Severity.Info => 9u8,
+        Severity.Warning => 13u8,
+        Severity.Error => 17u8,
+        Severity.Critical => 21u8,
+    }
+}
+
+pub fn Report.otel(r: Report, trace_id: str, span_id: str) -> str {
+    let _ = r
+    let _ = trace_id
+    let _ = span_id
+    ""
+}

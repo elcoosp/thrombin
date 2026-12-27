@@ -1,0 +1,54 @@
+/// Error-code explanation registry. Owned by lane C.
+namespace thrombin
+
+@derive(Eq, Show)
+pub struct ExplainEntry {
+    pub code: str,
+    pub title: str,
+    pub summary: str,
+    pub help: str,
+    pub url: str,
+}
+
+pub struct ExplainRegistry {
+    priv entries: Vec<ExplainEntry>,
+}
+
+pub fn ExplainRegistry.new() -> ExplainRegistry {
+    ExplainRegistry { entries: [] }
+}
+
+pub fn ExplainRegistry.add(mut r: ExplainRegistry, move e: ExplainEntry) -> () {
+    r.entries.push(move e)
+}
+
+pub fn ExplainRegistry.len(r: ExplainRegistry) -> u64 {
+    r.entries.len()
+}
+
+pub fn ExplainRegistry.find(r: ExplainRegistry, code: str) -> Option<ExplainEntry> {
+    for e in r.entries {
+        if e.code == code {
+            return .Some(e.clone())
+        }
+    }
+    .None
+}
+
+pub fn ExplainRegistry.merge(mut r: ExplainRegistry, move other: ExplainRegistry) -> () {
+    for e in move other.entries {
+        r.entries.push(move e)
+    }
+}
+
+pub fn ExplainRegistry.render(r: ExplainRegistry, code: str) -> str {
+    let _ = r
+    let _ = code
+    ""
+}
+
+pub fn Report.explain(r: Report, reg: ExplainRegistry) -> str {
+    let _ = reg
+    let _ = r
+    ""
+}

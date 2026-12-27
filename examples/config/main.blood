@@ -1,0 +1,6 @@
+/// Example: typed config errors rendered through Report. Owned by lane E.
+namespace example.config
+
+pub fn main() -> u8 {
+    0u8
+}

@@ -1,0 +1,25 @@
+/// `std.log` adapter. Owned by lane D.
+namespace thrombin
+
+pub fn Severity.to_log(s: Severity) -> std.log.Level {
+    match s {
+        Severity.Debug => std.log.Level.Debug,
+        Severity.Info => std.log.Level.Info,
+        Severity.Warning => std.log.Level.Warn,
+        Severity.Error => std.log.Level.Error,
+        Severity.Critical => std.log.Level.Error,
+    }
+}
+
+pub fn Report.log_level(r: Report) -> std.log.Level {
+    Severity.to_log(Report.severity(r))
+}
+
+pub fn Report.log_fields(r: Report) -> Vec<std.log.Field> {
+    let _ = r
+    []
+}
+
+pub fn Report.log(r: Report) needs { std.Log } {
+    std.Log.log(Report.log_level(r), "thrombin", Report.message(r), Report.log_fields(r), .None)
+}

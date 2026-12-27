@@ -1,0 +1,78 @@
+/// Rendering handlers and options. Owned by lane C.
+namespace thrombin
+
+@derive(Copy, Eq, Show)
+pub enum Handler {
+    Graphical,
+    Compact,
+    Json,
+    Github,
+}
+
+@derive(Copy, Eq, Show)
+pub struct RenderOptions {
+    pub color: bool = false,
+    pub backtrace: bool = false,
+    pub show_help: bool = true,
+    pub show_url: bool = true,
+    pub show_source: bool = true,
+    pub max_causes: u32 = 16u32,
+    pub width: u32 = 0u32,
+}
+
+pub fn RenderOptions.default() -> RenderOptions {
+    RenderOptions {
+        color: false,
+        backtrace: false,
+        show_help: true,
+        show_url: true,
+        show_source: true,
+        max_causes: 16u32,
+        width: 0u32,
+    }
+}
+
+pub fn RenderOptions.plain() -> RenderOptions {
+    RenderOptions.default()
+}
+
+pub fn RenderOptions.with_color(o: RenderOptions, color: bool) -> RenderOptions {
+    RenderOptions { color, ..o }
+}
+
+pub fn RenderOptions.with_backtrace(o: RenderOptions, on: bool) -> RenderOptions {
+    RenderOptions { backtrace: on, ..o }
+}
+
+pub fn render<T: thrombin.Diagnostic + std.Show>(e: T, h: Handler) -> str {
+    render_with(e, h, RenderOptions.default())
+}
+
+pub fn render_with<T: thrombin.Diagnostic + std.Show>(e: T, h: Handler, o: RenderOptions) -> str {
+    let _ = e
+    let _ = h
+    let _ = o
+    ""
+}
+
+pub fn Report.render(r: Report, h: Handler) -> str {
+    Report.render_with(r, h, RenderOptions.default())
+}
+
+pub fn Report.render_with(r: Report, h: Handler, o: RenderOptions) -> str {
+    let _ = r
+    let _ = h
+    let _ = o
+    ""
+}
+
+pub fn Group.render(g: Group, h: Handler) -> str {
+    Group.render_with(g, h, RenderOptions.default())
+}
+
+pub fn Group.render_with(g: Group, h: Handler, o: RenderOptions) -> str {
+    let _ = g
+    let _ = h
+    let _ = o
+    ""
+}

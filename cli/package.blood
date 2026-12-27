@@ -1,0 +1,9 @@
+Package {
+    name: "thrombin.cli"
+    version: "0.1.0"
+    entry: "thrombin.cli.main"
+    caps: [.Stdio, .Env]
+    deps: [
+        Dep { name: "thrombin" },
+    ]
+}

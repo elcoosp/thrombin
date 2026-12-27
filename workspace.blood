@@ -1,0 +1,4 @@
+Workspace {
+    members: ["thrombin", "cli", "examples/config", "examples/report", "bench"]
+    toolchain: "0.0.23"
+}

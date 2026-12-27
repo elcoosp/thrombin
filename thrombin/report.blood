@@ -1,0 +1,139 @@
+/// Erased report + context chain. Owned by lane B.
+namespace thrombin
+
+@derive(Eq, Show)
+pub struct Frame {
+    pub message: str,
+    pub site: Site,
+    pub attachments: Vec<Attachment>,
+    pub notes: Vec<str>,
+}
+
+pub struct Report {
+    priv kind: str,
+    priv message: str,
+    priv code: str,
+    priv severity: Severity,
+    priv help: str,
+    priv url: str,
+    priv retry: RetryHint,
+    priv http: u16,
+    priv causes: Vec<str>,
+    priv frames: Vec<Frame>,
+    priv attachments: Vec<Attachment>,
+    priv notes: Vec<str>,
+    priv payload: str,
+    priv bt: Vec<str>,
+}
+
+priv fn empty_frame(msg: str, site: Site) -> Frame {
+    Frame { message: msg.clone(), site: site.clone(), attachments: [], notes: [] }
+}
+
+priv fn empty_report() -> Report {
+    Report {
+        kind: "",
+        message: "",
+        code: "",
+        severity: Severity.Error,
+        help: "",
+        url: "",
+        retry: RetryHint.none(),
+        http: 500u16,
+        causes: [],
+        frames: [],
+        attachments: [],
+        notes: [],
+        payload: "",
+        bt: [],
+    }
+}
+
+pub fn Report.from<T: thrombin.Diagnostic + std.Json>(e: T) -> Report {
+    let _ = e;
+    empty_report()
+}
+
+pub fn Report.from_meta<T: thrombin.Diagnostic>(e: T) -> Report {
+    let _ = e;
+    empty_report()
+}
+
+pub fn Report.from_message(msg: str) -> Report {
+    let r: Report = empty_report()
+    r.message = msg.clone()
+    r
+}
+
+pub fn Report.from_frame(msg: str, site: Site) -> Report {
+    let r: Report = empty_report()
+    r.frames.push(empty_frame(msg, site))
+    r
+}
+
+pub fn Report.message(r: Report) -> str { r.message.clone() }
+pub fn Report.code(r: Report) -> str { r.code.clone() }
+pub fn Report.severity(r: Report) -> Severity { r.severity }
+pub fn Report.help(r: Report) -> str { r.help.clone() }
+pub fn Report.url(r: Report) -> str { r.url.clone() }
+pub fn Report.retry(r: Report) -> RetryHint { r.retry }
+pub fn Report.http_status(r: Report) -> u16 { r.http }
+pub fn Report.causes(r: Report) -> Vec<str> { r.causes.clone() }
+pub fn Report.context(r: Report) -> Vec<Frame> { r.frames.clone() }
+pub fn Report.attachments(r: Report) -> Vec<Attachment> { r.attachments.clone() }
+pub fn Report.notes(r: Report) -> Vec<str> { r.notes.clone() }
+pub fn Report.payload(r: Report) -> str { r.payload.clone() }
+pub fn Report.kind(r: Report) -> str { r.kind.clone() }
+pub fn Report.frames(r: Report) -> Vec<str> { r.bt.clone() }
+
+/// Innermost known site: frame sites newest-first; zero when none was captured.
+pub fn Report.site(r: Report) -> Site {
+    let _ = r;
+    Site { id: 0u64, file: "", line: 0u32, col: 0u32 }
+}
+
+pub fn Report.ctx(move r: Report, msg: str) -> Report {
+    let out: Report = r
+    out.frames.push(empty_frame(msg, Site.here()))
+    out
+}
+
+pub fn Report.ctx_at(move r: Report, site: Site, msg: str) -> Report {
+    let out: Report = r
+    out.frames.push(empty_frame(msg, site))
+    out
+}
+
+pub fn Report.with(move r: Report, key: str, value: str) -> Report {
+    let out: Report = r
+    out.attachments.push(Attachment { key: key.clone(), value: value.clone() })
+    out
+}
+
+pub fn Report.note(move r: Report, text: str) -> Report {
+    let out: Report = r
+    out.notes.push(text.clone())
+    out
+}
+
+pub fn Report.when(move r: Report, cond: bool, text: str) -> Report {
+    if cond {
+        Report.note(move r, text)
+    } else {
+        r
+    }
+}
+
+pub fn Report.is<T: thrombin.Diagnostic>(r: Report) -> bool {
+    let _ = r;
+    false
+}
+
+pub fn Report.take<T: thrombin.Diagnostic + std.Json>(move r: Report) -> Option<T> {
+    let _ = r;
+    .None
+}
+
+pub fn Report.exit_code(r: Report) -> u8 {
+    Severity.exit_code(r.severity)
+}

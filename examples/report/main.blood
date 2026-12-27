@@ -1,0 +1,6 @@
+/// Example: Report context and Group aggregation. Owned by lane E.
+namespace example.report
+
+pub fn main() -> u8 {
+    0u8
+}

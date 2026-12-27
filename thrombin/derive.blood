@@ -1,0 +1,9 @@
+/// `@derive(thrombin.Error)` — compile-time deriver. Owned by lane A.
+namespace thrombin
+
+pub fn derive_error(s: std.meta.Schema) -> std.meta.DerivePlan {
+    std.meta.DerivePlan.Refuse {
+        field: std.meta.def_info(s, s.target).name,
+        reason: "thrombin.Error derive is not implemented yet",
+    }
+}

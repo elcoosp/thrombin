@@ -1,0 +1,14 @@
+/// HTTP status + body adapter. Owned by lane D.
+namespace thrombin
+
+pub fn Report.status(r: Report) -> u16 {
+    Report.http_status(r)
+}
+
+pub fn Report.http_json(r: Report) -> str {
+    Report.render(r, Handler.Json)
+}
+
+pub fn Report.http_text(r: Report) -> str {
+    Report.render(r, Handler.Graphical)
+}
