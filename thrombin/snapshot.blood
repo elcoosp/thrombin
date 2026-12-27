@@ -38,7 +38,187 @@ pub fn Report.snapshot(r: Report) -> Snapshot {
     }
 }
 
+/// RFC 8259 string escaping: `"`, `\`, and all control bytes 0x00..=0x1f as `\u00xx`.
+/// Bytes >= 0x20 pass through untouched in UTF-8 runs.
+priv fn push_json_str(mut out: str, s: str) -> () {
+    std.text.push(mut out, "\"")
+    let n: u64 = s.len()
+    let start: u64 = 0u64
+    let i: u64 = 0u64
+    while i < n {
+        let b: u8 = std.text.byte(s, i)
+        if b == 34u8 || b == 92u8 || b < 32u8 {
+            if i > start {
+                std.text.push(mut out, s[start..i])
+            }
+            if b == 34u8 {
+                std.text.push(mut out, "\\\"")
+            } else if b == 92u8 {
+                std.text.push(mut out, "\\\\")
+            } else {
+                std.text.push(mut out, "\\u00")
+                std.text.push(mut out, hex_lower(b / 16u8))
+                std.text.push(mut out, hex_lower(b % 16u8))
+            }
+            start = i + 1u64
+        }
+        i = i + 1u64
+    }
+    if n > start {
+        std.text.push(mut out, s[start..n])
+    }
+    std.text.push(mut out, "\"")
+}
+
+priv fn hex_lower(n: u8) -> str {
+    match n {
+        0u8 => "0",
+        1u8 => "1",
+        2u8 => "2",
+        3u8 => "3",
+        4u8 => "4",
+        5u8 => "5",
+        6u8 => "6",
+        7u8 => "7",
+        8u8 => "8",
+        9u8 => "9",
+        10u8 => "a",
+        11u8 => "b",
+        12u8 => "c",
+        13u8 => "d",
+        14u8 => "e",
+        _ => "f",
+    }
+}
+
+priv fn push_json_str_array(mut out: str, xs: Vec<str>) -> () {
+    std.text.push(mut out, "[")
+    let first: bool = true
+    for x in xs {
+        if !first {
+            std.text.push(mut out, ",")
+        }
+        first = false
+        push_json_str(mut out, x)
+    }
+    std.text.push(mut out, "]")
+}
+
+priv fn push_attachments_json(mut out: str, xs: Vec<Attachment>) -> () {
+    std.text.push(mut out, "[")
+    let first: bool = true
+    for a in xs {
+        if !first {
+            std.text.push(mut out, ",")
+        }
+        first = false
+        std.text.push(mut out, "{\"key\":")
+        push_json_str(mut out, a.key)
+        std.text.push(mut out, ",\"value\":")
+        push_json_str(mut out, a.value)
+        std.text.push(mut out, "}")
+    }
+    std.text.push(mut out, "]")
+}
+
+priv fn push_retry_json(mut out: str, h: RetryHint) -> () {
+    std.text.push(mut out, "{\"retryable\":")
+    std.text.push_bool(mut out, h.retryable)
+    std.text.push(mut out, ",\"backoff_ms\":")
+    std.text.push_u64(mut out, h.backoff_ms)
+    std.text.push(mut out, ",\"max_attempts\":")
+    std.text.push_u64(mut out, h.max_attempts.to_u64())
+    std.text.push(mut out, "}")
+}
+
+/// Top-level attachments exclude the ones already represented inside context frames.
+priv fn snapshot_top_attachments(s: Snapshot) -> Vec<Attachment> {
+    let total: u64 = s.attachments.len()
+    let frame_total: u64 = 0u64
+    for f in s.context {
+        frame_total = frame_total + f.attachments.len()
+    }
+    if frame_total == 0u64 || frame_total > total {
+        return s.attachments.clone()
+    }
+    let top_n: u64 = total - frame_total
+    let idx: u64 = top_n
+    let ok: bool = true
+    for f in s.context {
+        for a in f.attachments {
+            if idx >= total {
+                ok = false
+            } else if s.attachments[idx].key != a.key {
+                ok = false
+            } else if s.attachments[idx].value != a.value {
+                ok = false
+            } else {
+                idx = idx + 1u64
+            }
+        }
+    }
+    if !ok || idx != total {
+        return s.attachments.clone()
+    }
+    let out: Vec<Attachment> = []
+    let i: u64 = 0u64
+    while i < top_n {
+        out.push(s.attachments[i].clone())
+        i = i + 1u64
+    }
+    out
+}
+
 pub fn Snapshot.json(s: Snapshot) -> str {
-    let _ = s
-    ""
+    let out: str = ""
+    std.text.push(mut out, "{\"error\":{")
+    std.text.push(mut out, "\"type\":")
+    push_json_str(mut out, s.kind)
+    std.text.push(mut out, ",\"code\":")
+    push_json_str(mut out, s.code)
+    std.text.push(mut out, ",\"severity\":")
+    push_json_str(mut out, Severity.as_str(s.severity))
+    std.text.push(mut out, ",\"message\":")
+    push_json_str(mut out, s.message)
+    std.text.push(mut out, ",\"help\":")
+    push_json_str(mut out, s.help)
+    std.text.push(mut out, ",\"url\":")
+    push_json_str(mut out, s.url)
+    std.text.push(mut out, ",\"http_status\":")
+    std.text.push_u64(mut out, s.http_status.to_u64())
+    std.text.push(mut out, ",\"retry\":")
+    push_retry_json(mut out, s.retry)
+    std.text.push(mut out, ",\"causes\":")
+    push_json_str_array(mut out, s.causes)
+    std.text.push(mut out, ",\"context\":[")
+    let first: bool = true
+    for f in s.context {
+        if !first {
+            std.text.push(mut out, ",")
+        }
+        first = false
+        std.text.push(mut out, "{\"message\":")
+        push_json_str(mut out, f.message)
+        std.text.push(mut out, ",\"site\":")
+        push_json_str(mut out, Site.render(f.site))
+        std.text.push(mut out, ",\"attachments\":")
+        push_attachments_json(mut out, f.attachments)
+        std.text.push(mut out, ",\"notes\":")
+        push_json_str_array(mut out, f.notes)
+        std.text.push(mut out, "}")
+    }
+    std.text.push(mut out, "]")
+    std.text.push(mut out, ",\"notes\":")
+    push_json_str_array(mut out, s.notes)
+    std.text.push(mut out, ",\"attachments\":")
+    let top: Vec<Attachment> = snapshot_top_attachments(s)
+    push_attachments_json(mut out, top)
+    std.text.push(mut out, ",\"payload\":")
+    if s.payload.is_empty() {
+        std.text.push(mut out, "{}")
+    } else {
+        std.text.push(mut out, s.payload)
+    }
+    std.text.push(mut out, "}}")
+    out
 }

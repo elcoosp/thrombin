@@ -1,0 +1,80 @@
+/// Explain registry tests. Owned by lane C.
+namespace thrombin
+
+@derive(Copy, thrombin.Error, std.Json)
+pub enum ExplainErr {
+    @thrombin.Error(error: "config missing", code: "CFG-001")
+    Missing,
+}
+
+priv fn registry() -> ExplainRegistry {
+    let r: ExplainRegistry = ExplainRegistry.new()
+    ExplainRegistry.add(mut r, ExplainEntry {
+        code: "CFG-001",
+        title: "Config missing",
+        summary: "The config file could not be found.",
+        help: "run `app init` first",
+        url: "https://example.dev/errors/CFG-001",
+    })
+    ExplainRegistry.add(mut r, ExplainEntry {
+        code: "CFG-002",
+        title: "Bad value",
+        summary: "",
+        help: "",
+        url: "",
+    })
+    r
+}
+
+test "gate G3: explain registry starts empty and misses every code" {
+    let r: ExplainRegistry = ExplainRegistry.new()
+    assert ExplainRegistry.len(r) == 0u64
+    assert ExplainRegistry.find(r, "CFG-001") is .None
+    assert ExplainRegistry.render(r, "CFG-404") == "unknown error code: CFG-404"
+}
+
+test "gate G3: explain registry renders a known code with title summary help and url" {
+    let r: ExplainRegistry = registry()
+    assert ExplainRegistry.len(r) == 2u64
+    let want: str = "CFG-001: Config missing\nThe config file could not be found.\nhelp: run `app init` first\nsee: https://example.dev/errors/CFG-001"
+    assert ExplainRegistry.render(r, "CFG-001") == want
+}
+
+test "gate G3: explain registry omits empty summary help and url lines" {
+    let r: ExplainRegistry = registry()
+    assert ExplainRegistry.render(r, "CFG-002") == "CFG-002: Bad value"
+}
+
+test "gate G3: explain lookup is exact and case-sensitive" {
+    let r: ExplainRegistry = registry()
+    assert ExplainRegistry.find(r, "cfg-001") is .None
+    assert ExplainRegistry.find(r, "CFG-001") is .Some { .. }
+    assert ExplainRegistry.render(r, "cfg-001") == "unknown error code: cfg-001"
+}
+
+test "gate G3: explain merge appends entries and first duplicate wins" {
+    let a: ExplainRegistry = ExplainRegistry.new()
+    ExplainRegistry.add(mut a, ExplainEntry { code: "DUP", title: "First", summary: "", help: "", url: "" })
+    let b: ExplainRegistry = ExplainRegistry.new()
+    ExplainRegistry.add(mut b, ExplainEntry { code: "DUP", title: "Second", summary: "", help: "", url: "" })
+    ExplainRegistry.add(mut b, ExplainEntry { code: "OTHER", title: "Other", summary: "", help: "", url: "" })
+    ExplainRegistry.merge(mut a, move b)
+    assert ExplainRegistry.len(a) == 3u64
+    assert ExplainRegistry.render(a, "DUP") == "DUP: First"
+    assert ExplainRegistry.render(a, "OTHER") == "OTHER: Other"
+}
+
+test "gate G3: report explain resolves the report code and misses without one" {
+    let reg: ExplainRegistry = registry()
+    let hit: Report = Report.from<ExplainErr>(ExplainErr.Missing)
+    let want: str = "CFG-001: Config missing\nThe config file could not be found.\nhelp: run `app init` first\nsee: https://example.dev/errors/CFG-001"
+    assert Report.explain(hit, reg) == want
+    let miss: Report = Report.from_message("plain")
+    assert Report.explain(miss, reg) == "unknown error code: "
+}
+
+test "gate G3: explain rendering is deterministic" {
+    let r: ExplainRegistry = registry()
+    assert ExplainRegistry.render(r, "CFG-001") == ExplainRegistry.render(r, "CFG-001")
+    assert ExplainRegistry.render(r, "NOPE") == ExplainRegistry.render(r, "NOPE")
+}

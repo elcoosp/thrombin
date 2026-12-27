@@ -1,0 +1,320 @@
+/// Renderer goldens and Snapshot interop tests. Owned by lane C.
+namespace thrombin
+
+@derive(Copy, thrombin.Error, std.Json)
+pub enum UnitErr {
+    @thrombin.Error(error: "unit failure", code: "UNIT-1")
+    Boom,
+}
+
+@derive(Copy, thrombin.Error, std.Json)
+pub enum DeepCause {
+    @thrombin.Error(error: "disk full", code: "IO-9")
+    Disk,
+}
+
+@derive(Copy, thrombin.Error, std.Json)
+pub enum CauseError {
+    @thrombin.Error(error: "unexpected end of file", code: "IO-1")
+    Eof,
+    @thrombin.Error(error: "syntax failed")
+    Syntax {
+        @thrombin.Error(source: true)
+        pub cause: DeepCause,
+    },
+}
+
+@derive(thrombin.Error, std.Json)
+pub enum AppError {
+    @thrombin.Error(error: "config file {path} not found", code: "CFG-001", help: "run `app init` first", url: "https://example.dev/errors/CFG-001")
+    Missing { path: str },
+
+    @thrombin.Error(error: "invalid value for {key}: {reason}", code: "CFG-002", http: 400)
+    Invalid {
+        key: str,
+        @thrombin.Error(source: true)
+        reason: CauseError,
+    },
+
+    @thrombin.Error(transparent: true, code: "PASS", http: 409)
+    Other {
+        @thrombin.Error(source: true)
+        cause: CauseError,
+    },
+}
+
+@derive(Copy, thrombin.Error, std.Json)
+@thrombin.Error(error: "timed out after {seconds}s", code: "NET-4", help: "retry later", url: "https://example.dev/errors/NET-4", severity: "critical", retryable: true, backoff_ms: 250, max_attempts: 4)
+pub struct Timeout {
+    pub seconds: u64,
+}
+
+@derive(Copy, thrombin.Error, std.Json)
+@thrombin.Error(error: "low warning {detail}", code: "WARN-1", severity: "warning")
+pub struct WarnErr {
+    pub detail: u64,
+}
+
+@derive(Copy, thrombin.Error, std.Json)
+@thrombin.Error(error: "escaped code", code: "E,1:2")
+pub struct CodeEscErr {
+    pub n: u64,
+}
+
+priv fn missing() -> AppError {
+    AppError.Missing { path: "/etc/app.toml" }
+}
+
+priv fn nested_invalid() -> AppError {
+    AppError.Invalid { key: "port", reason: CauseError.Syntax { cause: DeepCause.Disk } }
+}
+
+priv fn nested_transparent() -> AppError {
+    AppError.Other { cause: CauseError.Syntax { cause: DeepCause.Disk } }
+}
+
+priv fn rich_report() -> Report {
+    let r: Report = Report.from<AppError>(missing())
+    r = Report.ctx_at(move r, Site.at("src/config.blood", 12u32, 5u32), "loading settings")
+    r = Report.with(move r, "path", "/etc/app.toml")
+    r = Report.note(move r, "check values")
+    r
+}
+
+test "gate G3: render options defaults and builders" {
+    let o: RenderOptions = RenderOptions.default()
+    assert o.color == false
+    assert o.backtrace == false
+    assert o.show_help == true
+    assert o.show_url == true
+    assert o.show_source == true
+    assert o.max_causes == 16u32
+    assert o.width == 0u32
+    assert RenderOptions.plain() == o
+    assert RenderOptions.with_color(o, true).color == true
+    assert RenderOptions.with_backtrace(o, true).backtrace == true
+}
+
+test "gate G3: graphical renders a minimal unit error without optional lines" {
+    assert render<UnitErr>(UnitErr.Boom, Handler.Graphical) == "error[UNIT-1]: unit failure"
+}
+
+test "gate G3: compact renders a minimal unit error on one line" {
+    assert render<UnitErr>(UnitErr.Boom, Handler.Compact) == "UNIT-1 error: unit failure"
+}
+
+test "gate G3: json renders a minimal unit error with an empty payload" {
+    let want: str = "{\"error\":{\"type\":\"UnitErr\",\"code\":\"UNIT-1\",\"severity\":\"error\",\"message\":\"unit failure\",\"help\":\"\",\"url\":\"\",\"http_status\":500,\"retry\":{\"retryable\":false,\"backoff_ms\":0,\"max_attempts\":1},\"causes\":[],\"context\":[],\"notes\":[],\"attachments\":[],\"payload\":{}}}"
+    assert render<UnitErr>(UnitErr.Boom, Handler.Json) == want
+}
+
+test "gate G3: github renders a minimal unit error annotation" {
+    assert render<UnitErr>(UnitErr.Boom, Handler.Github) == "::error title=UNIT-1::unit failure"
+}
+
+test "gate G3: graphical renders template fields, help and url in order" {
+    let want: str = "error[CFG-001]: config file /etc/app.toml not found\n  help: run `app init` first\n  see: https://example.dev/errors/CFG-001"
+    assert render<AppError>(missing(), Handler.Graphical) == want
+}
+
+test "gate G3: graphical renders retry hint using attempt two delay" {
+    let want: str = "critical[NET-4]: timed out after 30s\n  help: retry later\n  see: https://example.dev/errors/NET-4\n  retry: yes, in 500 ms (max 4 attempts)"
+    assert render<Timeout>(Timeout { seconds: 30u64 }, Handler.Graphical) == want
+}
+
+test "gate G3: compact renders retry hint as a final segment" {
+    let want: str = "NET-4 critical: timed out after 30s | retry: yes, in 500 ms (max 4 attempts)"
+    assert render<Timeout>(Timeout { seconds: 30u64 }, Handler.Compact) == want
+}
+
+test "gate G3: graphical numbers the cause chain from one" {
+    let want: str = "error[CFG-002]: invalid value for port: syntax failed\n  caused by:\n    1. syntax failed\n    2. disk full"
+    assert render<AppError>(nested_invalid(), Handler.Graphical) == want
+}
+
+test "gate G3: transparent delegates message and flattens causes" {
+    let want: str = "error[PASS]: syntax failed\n  caused by:\n    1. syntax failed\n    2. disk full"
+    assert render<AppError>(nested_transparent(), Handler.Graphical) == want
+}
+
+test "gate G3: compact renders code severity message and cause segments" {
+    let want: str = "CFG-002 error: invalid value for port: syntax failed | cause: syntax failed | cause: disk full"
+    assert render<AppError>(nested_invalid(), Handler.Compact) == want
+}
+
+test "gate G3: options suppress help url causes and cap the cause list" {
+    let no_help: RenderOptions = RenderOptions { show_help: false, ..RenderOptions.default() }
+    assert render_with<AppError>(missing(), Handler.Graphical, no_help) == "error[CFG-001]: config file /etc/app.toml not found\n  see: https://example.dev/errors/CFG-001"
+    let no_url: RenderOptions = RenderOptions { show_url: false, ..RenderOptions.default() }
+    assert render_with<AppError>(missing(), Handler.Graphical, no_url) == "error[CFG-001]: config file /etc/app.toml not found\n  help: run `app init` first"
+    let no_src: RenderOptions = RenderOptions { show_source: false, ..RenderOptions.default() }
+    assert render_with<AppError>(nested_invalid(), Handler.Graphical, no_src) == "error[CFG-002]: invalid value for port: syntax failed"
+    let capped: RenderOptions = RenderOptions { max_causes: 1u32, ..RenderOptions.default() }
+    assert render_with<AppError>(nested_invalid(), Handler.Graphical, capped) == "error[CFG-002]: invalid value for port: syntax failed\n  caused by:\n    1. syntax failed"
+    let none: RenderOptions = RenderOptions { max_causes: 0u32, ..RenderOptions.default() }
+    assert render_with<AppError>(nested_invalid(), Handler.Graphical, none) == "error[CFG-002]: invalid value for port: syntax failed"
+}
+
+test "gate G3: color wraps only the severity word and help see labels" {
+    let colored: str = render_with<AppError>(missing(), Handler.Graphical, RenderOptions.with_color(RenderOptions.plain(), true))
+    let want: str = "\x1b[1;31merror\x1b[0m[CFG-001]: config file /etc/app.toml not found\n  \x1b[36mhelp:\x1b[0m run `app init` first\n  \x1b[36msee:\x1b[0m https://example.dev/errors/CFG-001"
+    assert colored == want
+    assert colored != render<AppError>(missing(), Handler.Graphical)
+    let warn: str = render_with<WarnErr>(WarnErr { detail: 7u64 }, Handler.Graphical, RenderOptions.with_color(RenderOptions.plain(), true))
+    assert warn == "\x1b[1;33mwarning\x1b[0m[WARN-1]: low warning 7"
+    let crit: str = render_with<Timeout>(Timeout { seconds: 1u64 }, Handler.Graphical, RenderOptions.with_color(RenderOptions.plain(), true))
+    assert crit.starts_with("\x1b[1;31mcritical\x1b[0m[NET-4]: timed out after 1s")
+}
+
+test "gate G3: json escaping follows rfc 8259 for quotes backslashes and controls" {
+    let r: Report = Report.from_message("he said \"hi\" \\ path\nline\ttab")
+    let want: str = "{\"error\":{\"type\":\"\",\"code\":\"\",\"severity\":\"error\",\"message\":\"he said \\\"hi\\\" \\\\ path\\u000aline\\u0009tab\",\"help\":\"\",\"url\":\"\",\"http_status\":500,\"retry\":{\"retryable\":false,\"backoff_ms\":0,\"max_attempts\":1},\"causes\":[],\"context\":[],\"notes\":[],\"attachments\":[],\"payload\":{}}}"
+    assert Report.render(r, Handler.Json) == want
+}
+
+test "gate G3: graphical renders context frames outermost first with site attachment and note" {
+    let r: Report = rich_report()
+    let want: str = "error[CFG-001]: config file /etc/app.toml not found\n  help: run `app init` first\n  see: https://example.dev/errors/CFG-001\n  at: src/config.blood:12:5\n  context: loading settings\n    at: src/config.blood:12:5\n    with: path=/etc/app.toml\n  note: check values"
+    assert Report.render(r, Handler.Graphical) == want
+}
+
+test "gate G3: compact renders context attachments notes and causes in order" {
+    let r: Report = Report.from<AppError>(nested_invalid())
+    r = Report.ctx_at(move r, Site.at("src/config.blood", 12u32, 5u32), "loading settings")
+    r = Report.with(move r, "path", "/etc/app.toml")
+    r = Report.note(move r, "check config")
+    let want: str = "CFG-002 error: invalid value for port: syntax failed | context: loading settings | path=/etc/app.toml | note: check config | cause: syntax failed | cause: disk full"
+    assert Report.render(r, Handler.Compact) == want
+}
+
+test "gate G3: json renders a report with payload context and ordered keys" {
+    let r: Report = rich_report()
+    let want: str = "{\"error\":{\"type\":\"AppError\",\"code\":\"CFG-001\",\"severity\":\"error\",\"message\":\"config file /etc/app.toml not found\",\"help\":\"run `app init` first\",\"url\":\"https://example.dev/errors/CFG-001\",\"http_status\":500,\"retry\":{\"retryable\":false,\"backoff_ms\":0,\"max_attempts\":1},\"causes\":[],\"context\":[{\"message\":\"loading settings\",\"site\":\"src/config.blood:12:5\",\"attachments\":[{\"key\":\"path\",\"value\":\"/etc/app.toml\"}],\"notes\":[]}],\"notes\":[\"check values\"],\"attachments\":[],\"payload\":{\"Missing\":{\"path\":\"/etc/app.toml\"}}}}"
+    assert Report.render(r, Handler.Json) == want
+}
+
+test "gate G3: json renders an empty payload for from_meta and typed errors" {
+    let meta: Report = Report.from_meta<AppError>(missing())
+    assert Report.render(meta, Handler.Json).ends_with(",\"payload\":{}}}")
+    assert render<AppError>(missing(), Handler.Json).ends_with(",\"payload\":{}}}")
+    let want_typed: str = "{\"error\":{\"type\":\"AppError\",\"code\":\"CFG-001\",\"severity\":\"error\",\"message\":\"config file /etc/app.toml not found\",\"help\":\"run `app init` first\",\"url\":\"https://example.dev/errors/CFG-001\",\"http_status\":500,\"retry\":{\"retryable\":false,\"backoff_ms\":0,\"max_attempts\":1},\"causes\":[],\"context\":[],\"notes\":[],\"attachments\":[],\"payload\":{}}}"
+    assert render<AppError>(missing(), Handler.Json) == want_typed
+}
+
+test "gate G3: github renders an annotation with site title and extra lines" {
+    let r: Report = rich_report()
+    let want: str = "::error file=src/config.blood,line=12,col=5,title=CFG-001::config file /etc/app.toml not found\nhelp: run `app init` first\nsee: https://example.dev/errors/CFG-001\ncontext: loading settings\n  at: src/config.blood:12:5\n  with: path=/etc/app.toml\nnote: check values"
+    assert Report.render(r, Handler.Github) == want
+}
+
+test "gate G3: github maps severities and omits unknown site parts" {
+    assert render<UnitErr>(UnitErr.Boom, Handler.Github) == "::error title=UNIT-1::unit failure"
+    assert render<Timeout>(Timeout { seconds: 4u64 }, Handler.Github).starts_with("::error title=NET-4::timed out after 4s")
+    assert render<WarnErr>(WarnErr { detail: 2u64 }, Handler.Github).starts_with("::warning title=WARN-1::low warning 2")
+    let plain: str = Report.render(Report.from_message("plain boom"), Handler.Github)
+    assert plain == "::error::plain boom"
+}
+
+test "gate G3: github escapes data and property separators" {
+    let r: Report = Report.from_message("bad 100% \nline two")
+    r = Report.ctx_at(move r, Site.at("dir/a,b:c.blood", 1u32, 2u32), "ctx")
+    let want: str = "::error file=dir/a%2Cb%3Ac.blood,line=1,col=2::bad 100%25 %0Aline two\ncontext: ctx\n  at: dir/a,b:c.blood:1:2"
+    assert Report.render(r, Handler.Github) == want
+    let t: Report = Report.from<CodeEscErr>(CodeEscErr { n: 1u64 })
+    t = Report.ctx_at(move t, Site.at("a.blood", 3u32, 4u32), "ctx")
+    assert Report.render(t, Handler.Github) == "::error file=a.blood,line=3,col=4,title=E%2C1%3A2::escaped code\ncontext: ctx\n  at: a.blood:3:4"
+}
+
+test "gate G3: top-level attachments render separately from context attachments" {
+    let r: Report = Report.from_message("plain boom").with("k", "v")
+    assert Report.render(r, Handler.Graphical) == "error: plain boom\n  with: k=v"
+    let want_json: str = "{\"error\":{\"type\":\"\",\"code\":\"\",\"severity\":\"error\",\"message\":\"plain boom\",\"help\":\"\",\"url\":\"\",\"http_status\":500,\"retry\":{\"retryable\":false,\"backoff_ms\":0,\"max_attempts\":1},\"causes\":[],\"context\":[],\"notes\":[],\"attachments\":[{\"key\":\"k\",\"value\":\"v\"}],\"payload\":{}}}"
+    assert Report.render(r, Handler.Json) == want_json
+}
+
+test "gate G3: empty metadata and unknown site render cleanly" {
+    let r: Report = Report.from_message("bare")
+    assert Report.render(r, Handler.Graphical) == "error: bare"
+    assert Report.render(r, Handler.Compact) == "error: bare"
+    assert Report.render(r, Handler.Github) == "::error::bare"
+    assert Report.render(r, Handler.Json).contains("\"site\":") == false
+    assert Report.render(r, Handler.Json).contains("\"context\":[]")
+    let s: Snapshot = Report.snapshot(r)
+    assert !Site.is_known(s.site)
+    assert Site.render(s.site) == ""
+}
+
+test "gate G3: group graphical renders a severity header and blank-line separated members" {
+    let g: Group = Group.new()
+    Group.push(mut g, Report.from_meta<UnitErr>(UnitErr.Boom))
+    Group.push(mut g, Report.from_meta<Timeout>(Timeout { seconds: 5u64 }))
+    let want: str = "critical: 2 errors\n\nerror[UNIT-1]: unit failure\n\ncritical[NET-4]: timed out after 5s\n  help: retry later\n  see: https://example.dev/errors/NET-4\n  retry: yes, in 500 ms (max 4 attempts)"
+    assert Group.render(g, Handler.Graphical) == want
+}
+
+test "gate G3: group compact joins member lines with a spaced semicolon" {
+    let g: Group = Group.new()
+    Group.push(mut g, Report.from_meta<UnitErr>(UnitErr.Boom))
+    Group.push(mut g, Report.from_meta<Timeout>(Timeout { seconds: 5u64 }))
+    assert Group.render(g, Handler.Compact) == "UNIT-1 error: unit failure ; NET-4 critical: timed out after 5s | retry: yes, in 500 ms (max 4 attempts)"
+}
+
+test "gate G3: group json wraps members with count and severity" {
+    let g: Group = Group.new()
+    Group.push(mut g, Report.from_meta<UnitErr>(UnitErr.Boom))
+    Group.push(mut g, Report.from_meta<Timeout>(Timeout { seconds: 5u64 }))
+    let m1: str = "{\"error\":{\"type\":\"UnitErr\",\"code\":\"UNIT-1\",\"severity\":\"error\",\"message\":\"unit failure\",\"help\":\"\",\"url\":\"\",\"http_status\":500,\"retry\":{\"retryable\":false,\"backoff_ms\":0,\"max_attempts\":1},\"causes\":[],\"context\":[],\"notes\":[],\"attachments\":[],\"payload\":{}}}"
+    let m2: str = "{\"error\":{\"type\":\"Timeout\",\"code\":\"NET-4\",\"severity\":\"critical\",\"message\":\"timed out after 5s\",\"help\":\"retry later\",\"url\":\"https://example.dev/errors/NET-4\",\"http_status\":500,\"retry\":{\"retryable\":true,\"backoff_ms\":250,\"max_attempts\":4},\"causes\":[],\"context\":[],\"notes\":[],\"attachments\":[],\"payload\":{}}}"
+    let want: str = "{\"errors\":[${m1},${m2}],\"count\":2,\"severity\":\"critical\"}"
+    assert Group.render(g, Handler.Json) == want
+}
+
+test "gate G3: group github concatenates member annotations with newlines" {
+    let g: Group = Group.new()
+    Group.push(mut g, Report.from_meta<UnitErr>(UnitErr.Boom))
+    Group.push(mut g, Report.from_meta<Timeout>(Timeout { seconds: 5u64 }))
+    let want: str = "::error title=UNIT-1::unit failure\n::error title=NET-4::timed out after 5s\nhelp: retry later\nsee: https://example.dev/errors/NET-4\nretry: yes, in 500 ms (max 4 attempts)"
+    assert Group.render(g, Handler.Github) == want
+}
+
+test "gate G3: an empty group renders deterministically in every handler" {
+    let g: Group = Group.new()
+    assert Group.render(g, Handler.Graphical) == "info: 0 errors"
+    assert Group.render(g, Handler.Compact) == ""
+    assert Group.render(g, Handler.Json) == "{\"errors\":[],\"count\":0,\"severity\":\"info\"}"
+    assert Group.render(g, Handler.Github) == ""
+}
+
+test "gate G3: report snapshot mirrors report accessors and drives snapshot json" {
+    let r: Report = rich_report()
+    let s: Snapshot = Report.snapshot(r)
+    assert s.kind == "AppError"
+    assert s.code == "CFG-001"
+    assert s.severity == Severity.Error
+    assert s.site.file == "src/config.blood"
+    assert s.site.line == 12u32
+    assert s.site.col == 5u32
+    assert s.context.len() == 1u64
+    assert s.attachments.len() == 1u64
+    assert s.notes.len() == 1u64
+    assert s.payload == "{\"Missing\":{\"path\":\"/etc/app.toml\"}}"
+    assert Snapshot.json(s) == Report.render(r, Handler.Json)
+}
+
+test "gate G3: snapshot json emits an empty payload object when payload is empty" {
+    let r: Report = Report.from_meta<AppError>(missing())
+    let s: Snapshot = Report.snapshot(r)
+    assert s.payload == ""
+    assert Snapshot.json(s).ends_with(",\"payload\":{}}}")
+    assert Snapshot.json(s) == Report.render(r, Handler.Json)
+}
+
+test "gate G3: rendering is a deterministic function of the value and options" {
+    let r: Report = rich_report()
+    assert Report.render(r, Handler.Graphical) == Report.render(r, Handler.Graphical)
+    assert Report.render(r, Handler.Compact) == Report.render(r, Handler.Compact)
+    assert Report.render(r, Handler.Json) == Report.render(r, Handler.Json)
+    assert Report.render(r, Handler.Github) == Report.render(r, Handler.Github)
+    let o: RenderOptions = RenderOptions.with_color(RenderOptions.plain(), true)
+    assert Report.render_with(r, Handler.Graphical, o) == Report.render_with(r, Handler.Graphical, o)
+}
