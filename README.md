@@ -1,11 +1,87 @@
-# thrombin
+<div align="center">
+  <img src="https://cdn.jsdelivr.net/gh/elcoosp/thrombin@main/docs/logo.png" alt="Thrombin Logo" width="300"/>
+  <p>
+    <strong>Structured, typed error handling for the Blood language — derive once, render everywhere.</strong><br/>
+    Thrombin turns a plain Blood enum into a diagnostic error with codes, help, severity, retry hints and causal chains, and adds an erased <code>Report</code> with context for the places where listing every failure type is painful. Render the same error as a terminal report, a log line, JSON or GitHub annotations, with sanitization on by default.
+  </p>
+  <p>
+    <a href="https://github.com/elcoosp/thrombin/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/elcoosp/thrombin/ci.yml?style=flat-square&label=ci" alt="CI status"/></a>
+    <a href="https://github.com/elcoosp/thrombin"><img src="https://img.shields.io/badge/blood-0.0.25-9E1520?style=flat-square" alt="Blood 0.0.25"/></a>
+    <a href="https://github.com/elcoosp/thrombin"><img src="https://img.shields.io/badge/tests-185%20passing-1F7A3D?style=flat-square" alt="185 tests passing"/></a>
+    <a href="https://github.com/elcoosp/thrombin/blob/main/LICENSE-MIT"><img src="https://img.shields.io/github/license/elcoosp/thrombin?style=flat-square" alt="MIT license"/></a>
+  </p>
+  <p>
+    <a href="#quickstart">Quickstart</a> •
+    <a href="#usage">Usage</a> •
+    <a href="#benchmarks">Benchmarks</a> •
+    <a href="#how-it-works">How it works</a> •
+    <a href="ARCHITECTURE.md">Architecture</a>
+  </p>
+</div>
 
-**Structured, typed, explainable errors for Blood** — the `thiserror + anyhow + eyre` of the Blood
-language.
+![Thrombin rendering a config error reported from a real example](https://cdn.jsdelivr.net/gh/elcoosp/thrombin@main/docs/demo.png)
+
+## Quickstart
+
+Requires Blood 0.0.25 (`blood --version`). The repository is a Blood workspace with zero external dependencies.
+
+```bash
+git clone https://github.com/elcoosp/thrombin.git
+cd thrombin
+export PATH="$HOME/.blood/bin:$PATH"
+blood load .
+blood run example.config.main
+```
+
+The example exits with status `1` and prints:
+
+```text
+error[CFG-002]: invalid value for server.port: expected `number` at column 12
+  help: fix the value in the settings file
+  see: https://example.dev/errors/
+  at: examples/config/main.blood:44:5
+  context: loading settings
+    with: path=/etc/app/settings.toml
+  context: reading server section
+    at: examples/config/main.blood:44:5
+  note: run `app init --check` to validate the file
+  caused by:
+    1. expected `number` at column 12
+```
+
+Run the whole suite with `blood check && blood lint && blood test` (185 tests).
+
+## Features
+
+- **One derive, full diagnostics.** `@derive(thrombin.Error)` generates `Show`, the `Diagnostic` impl and direct methods (`e.code()`, `e.help()`, `e.severity()`, `e.causes()`) from template attributes. Variants without a message fall back to a readable rendering, so adoption never blocks.
+- **Erased `Report` with context.** Build a `fails { thrombin.Report }` from any derived error, chain `.ctx(...)`, attachments `.with(...)`, `.note(...)`, and recover the typed error with `.is::<T>()` / `.take::<T>()`.
+- **Four output shapes.** `Graphical`, `Compact`, `Json` and `Github` handlers, plus `Group` aggregation for multi-error workflows and exit codes derived from severity.
+- **Secure terminal output by default.** Control bytes (ANSI, C0, DEL, C1) are escaped in text handlers, GitHub annotation escaping covers `%`, commas, colons and newlines, metadata can be clamped with `max_text_bytes`, and `jsonrpc_string` safely encodes untrusted JSON-RPC ids.
+- **Ecosystem adapters.** `std.log`, OpenTelemetry log records, HTTP status/bodies, JSON-RPC/MCP envelopes, GitHub annotations and opt-in backtrace frames.
+- **Zero dependencies and no ambient authority.** `caps: []`, no FFI, no `unsafe`, no clock or environment reads inside the library; ~1.3 ns/op on the happy `?` path.
+
+## How it works
+
+```mermaid
+flowchart TD
+    E["@derive(thrombin.Error)<br/>enum / struct"] --> C["core<br/>Diagnostic · Severity · RetryHint · Site"]
+    E --> R["Report<br/>erased metadata + context frames"]
+    R --> S["Snapshot<br/>neutral interop model"]
+    R --> H["render<br/>Graphical · Compact · Json · Github"]
+    S --> H
+    H --> I["integrations<br/>std.log · OTel · HTTP · MCP · GitHub"]
+    R --> X["explain registry / CLI"]
+```
+
+The derive is compile-time Blood (`std.meta`): it emits plain `Show` and `Diagnostic` code, so constructing or propagating a typed error allocates nothing beyond its own fields. `Report` is the erasure boundary: it captures metadata, the rendered message, causes and a JSON payload for typed downcast, then carries a chain of context frames. Renderers read the report directly without cloning it, escape untrusted text, and write one output buffer. The full API contract, invariants and ADRs live in [ARCHITECTURE.md](ARCHITECTURE.md); the threat model and benchmark log live in [docs/hardening.md](docs/hardening.md).
+
+## Usage
+
+### Typed errors
 
 ```blood
 @derive(thrombin.Error, std.Json)
-@thrombin.Error(url: "https://example.dev/errors/")
+@thrombin.Error(code: "CFG-000", url: "https://example.dev/errors/")
 pub enum ConfigError {
     @thrombin.Error(error: "config file {path} not found", code: "CFG-001", help: "run `app init` first")
     Missing { path: str },
@@ -16,65 +92,93 @@ pub enum ConfigError {
         @thrombin.Error(source: true)
         reason: ParseError,
     },
-
-    // No message attribute: the deriver's fallback applies.
-    Unknown { detail: str },
 }
 ```
 
-- **Typed errors** (`@derive(thrombin.Error)`): `Show`, codes, help, URL, severity, retry hint, HTTP
-  status, causal chain, fallback messages, zero-cost construction.
-- **Erased `Report`**: `fails { thrombin.Report }` with `.ctx(...)`, attachments, notes, site capture and
-  typed downcast (`.is::<T>()`, `.take::<T>()`).
-- **Renderers**: `Graphical`, `Compact`, `Json`, `Github`, plus exit codes from severity.
-- **Integrations**: `std.log`, OTel, HTTP, JSON-RPC/MCP, GitHub Actions, opt-in sites/backtrace frames.
-- **Interop**: a neutral `Snapshot` model any renderer (e.g. `biopsy`) can consume.
+Templates support `{field}`, positional `{0}`, and literal `{{` / `}}`. Attributes cover `error`, `code`, `help`, `url`, `severity`, `http`, `retryable`, `backoff_ms`, `max_attempts`, `source`, and `transparent`. A field marked `from: true` on a single-field variant also generates `T.from(cause)`.
 
-Design: [ARCHITECTURE.md](ARCHITECTURE.md) · Plan: [ROADMAP.md](ROADMAP.md) · Agent rules:
-[AGENTS.md](AGENTS.md).
+### Erased report, context, and exit code
 
-## Build
-
-```sh
-export PATH="$HOME/.blood/bin:$PATH"
-blood check && blood lint && blood test
+```blood
+pub fn main() -> u8 {
+    let r: thrombin.Report = thrombin.Report.from<ConfigError>(ConfigError.Missing { path: "/etc/app.toml" })
+    let r: thrombin.Report = thrombin.Report.ctx_at(move r, thrombin.Site.at("src/config.blood", 12u32, 5u32), "loading settings")
+    let r: thrombin.Report = thrombin.Report.with(move r, "path", "/etc/app.toml")
+    std.os.print("${thrombin.Report.render(move r, thrombin.Handler.Graphical)}\n")
+    thrombin.Report.exit_code(r)
+}
 ```
+
+`RenderOptions` adds `width` wrapping, explicit backtrace frames, `sanitize`, and `max_text_bytes`:
+
+```blood
+let o: thrombin.RenderOptions = thrombin.RenderOptions { width: 80u32, max_text_bytes: 512u64, ..thrombin.RenderOptions.default() }
+thrombin.Report.render_with(move r, thrombin.Handler.Graphical, o)
+```
+
+### Integrations
+
+```blood
+thrombin.Report.log(r)                                      // std.log at the derived level
+thrombin.Report.otel(r, trace_id, span_id)                // OTel-shaped JSON record
+let (status, body) = (thrombin.Report.status(r), thrombin.Report.http_json(r))
+thrombin.Report.jsonrpc_string(r, untrusted_id)           // safe JSON-RPC / MCP error envelope
+thrombin.Report.github(r)                                 // ::error annotations for GitHub Actions
+```
+
+The CLI explains registered codes:
+
+```bash
+blood run thrombin.cli.main -- explain THR-001   # 0: known code
+blood run thrombin.cli.main -- explain --list    # 0: list codes
+blood run thrombin.cli.main -- explain NOPE      # 2: unknown code
+```
+
+More runnable examples: [examples/config](examples/config) and [examples/report](examples/report).
 
 ## Benchmarks
 
-Measured on Apple M4 (Mac mini, `Mac16,10`, macOS 26.6.2, arm64), Blood 0.0.25, release build:
+Measured on an Apple M4 Mac mini (`Mac16,10`), Blood 0.0.25, release build, 2026-12-27. Reproduce with:
 
-```sh
+```bash
 blood test bench --release --show-output
 ```
 
-| Workload | Iters | ns/op |
+| Workload | Iterations | ns/op |
 |---|---:|---:|
-| loop + `black_box` barrier (baseline) | 100,000 | 0.3 |
-| happy path: `fails { BenchError }` returns Ok, `?` propagation | 100,000 | 1.3 |
-| error construct: derived `BenchError` value, no formatting | 100,000 | 0.4 |
-| `Show`: `std.text.show(err)` | 100,000 | 29.8 |
-| `Report.from(err)` (metadata + JSON payload) | 100,000 | 79.9 |
-| `Report.ctx` frame push (growing chain) | 50,000 | 25.0 |
-| `Report.render` Graphical | 10,000 | 376.3 |
-| `Report.render` Compact | 10,000 | 354.3 |
-| `Report.render` Json | 10,000 | 661.9 |
-| `Snapshot.json` | 10,000 | 406.0 |
+| loop + `black_box` barrier (baseline) | 100,000 | 0.2 |
+| happy path: `fails` returns Ok, `?` propagation | 100,000 | 1.3 |
+| error construct: derived error, no formatting | 100,000 | 0.2 |
+| `Show`: `std.text.show(err)` | 100,000 | 23.7 |
+| `Report.from(err)` (metadata + JSON payload) | 100,000 | 59.9 |
+| `Report.ctx` frame push | 50,000 | 25.4 |
+| `Report.render` Graphical | 10,000 | 243.1 |
+| `Report.render` Compact | 10,000 | 141.7 |
+| `Report.render` Json | 10,000 | 317.7 |
+| `Snapshot.json` | 10,000 | 290.3 |
+| `sanitize_text` clean / hostile | 10,000 | 51.8 / 130.8 |
+| `clamp_text` (UTF-8, max 32) | 10,000 | 13.4 |
+| `Report.take` hit / miss | 5,000 | 36.7 / 27.5 |
 
-- The happy-path and error-construct rows sit at the 0.2 ns/op measurement floor. The happy-path
-  functions are marked `@inline(never)` to keep a real call boundary, and every cheap iteration is
-  consumed with `std.u64.black_box()` so the loop is not optimized away.
-- Measured cost of erasure: `Report.from(err)` is ~80 ns/op versus 1.3 ns/op for typed `?`
-  propagation (`ARCHITECTURE.md` §6). The typed path stays allocation-free until display; the
-  erasure boundary materializes metadata and the JSON payload once.
-- Timings vary noticeably (up to ~1.5× on a busy machine) run to run; the table is the latest release run. The bench tests assert correctness and nonzero output,
-  never timing thresholds.
+The typed path stays allocation-free until display. The erasure boundary (`Report.from`) materialises metadata and the JSON payload once; renderers read the report directly without cloning it. Timings vary with machine load; the complete workload list and security threat table are in [docs/hardening.md](docs/hardening.md).
 
-## Known gaps (v0.1)
+## Status and support
 
-- `@thrombin.Error(from: true)` generates `T.from(cause)` for a single-field variant/struct; every
-  other derived type exposes the reflexive identity `T.from(x)`. Multiple `@from` fields are refused.
-- `Report` materialises metadata and the JSON payload at the erasure boundary (Blood has no `dyn`).
-- Call sites record an explicit site with `Report.ctx_at(Site.at(file, line, col), msg)`; `.ctx`
-  leaves it unknown because Blood 0.0.25 refuses `@caller` as `not_built_yet` (waiting on std.Site).
-- Backtraces are explicit frames (`Report.bt` / `Capture` markers), not symbolicated stacks.
+> [!NOTE]
+> Pre-1.0 (v0.1). Tested on Blood 0.0.25 with `blood check` clean, `blood lint` at zero findings and 185 passing tests. The `thrombin` package declares `caps: []` and has no dependencies.
+
+Known limits, all upstream-blocked and documented in [ROADMAP.md](ROADMAP.md):
+
+- `.ctx` cannot capture caller file:line yet: Blood 0.0.25 reports `@caller`/`std.Site` as `not_built_yet`. Use `.ctx_at(Site.at(file, line, col), ...)`.
+- Blood has no `dyn`/`Any`, so `Report` captures metadata and a JSON payload at creation rather than lazily.
+- Backtraces are explicit `Report.bt` frames, not symbolicated stacks.
+
+Questions and bug reports: [open an issue](https://github.com/elcoosp/thrombin/issues).
+
+## Learn more
+
+- [ARCHITECTURE.md](ARCHITECTURE.md) — layers, frozen API, derive semantics, ADRs.
+- [ROADMAP.md](ROADMAP.md) — milestones, gates and known gaps.
+- [docs/hardening.md](docs/hardening.md) — security threat model, mitigations and benchmark measurements.
+- [examples/](examples) — runnable config-error and multi-error examples.
+- [AGENTS.md](AGENTS.md) — contributor and agent protocol.

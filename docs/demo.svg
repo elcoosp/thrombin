@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="430" viewBox="0 0 1160 430">
+<rect x="8" y="8" width="1144" height="414" rx="22" fill="#0B1220" stroke="#243044" stroke-width="3"/>
+<circle cx="48" cy="48" r="9" fill="#F87171"/><circle cx="80" cy="48" r="9" fill="#FBBF24"/><circle cx="112" cy="48" r="9" fill="#34D399"/>
+<text x="42" y="100" font-family="Menlo, Monaco, Consolas, monospace" font-size="22" fill="#9CA3AF" xml:space="preserve">$ blood run example.config.main</text>
+<text x="42" y="131" font-family="Menlo, Monaco, Consolas, monospace" font-size="22" fill="#F87171" xml:space="preserve">error[CFG-002]: invalid value for server.port: expected `number` at column 12</text>
+<text x="42" y="162" font-family="Menlo, Monaco, Consolas, monospace" font-size="22" fill="#E5E7EB" xml:space="preserve">  help: fix the value in the settings file</text>
+<text x="42" y="193" font-family="Menlo, Monaco, Consolas, monospace" font-size="22" fill="#E5E7EB" xml:space="preserve">  see: https://example.dev/errors/</text>
+<text x="42" y="224" font-family="Menlo, Monaco, Consolas, monospace" font-size="22" fill="#93C5FD" xml:space="preserve">  at: examples/config/main.blood:44:5</text>
+<text x="42" y="255" font-family="Menlo, Monaco, Consolas, monospace" font-size="22" fill="#E5E7EB" xml:space="preserve">  context: loading settings</text>
+<text x="42" y="286" font-family="Menlo, Monaco, Consolas, monospace" font-size="22" fill="#A7F3D0" xml:space="preserve">    with: path=/etc/app/settings.toml</text>
+<text x="42" y="317" font-family="Menlo, Monaco, Consolas, monospace" font-size="22" fill="#FDE68A" xml:space="preserve">  note: run `app init --check` to validate the file</text>
+<text x="42" y="348" font-family="Menlo, Monaco, Consolas, monospace" font-size="22" fill="#E5E7EB" xml:space="preserve">  caused by:</text>
+<text x="42" y="379" font-family="Menlo, Monaco, Consolas, monospace" font-size="22" fill="#E5E7EB" xml:space="preserve">    1. expected `number` at column 12</text>
+</svg>
