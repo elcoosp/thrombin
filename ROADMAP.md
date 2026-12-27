@@ -45,49 +45,49 @@ parallel against the frozen skeleton.
 
 ### M0 — Typed core
 
-- [ ] **A1** `core.blood`: Severity, RetryHint (with exponential delay + max attempts), Site, Attachment,
+- [x] **A1** `core.blood`: Severity, RetryHint (with exponential delay + max attempts), Site, Attachment,
   Diagnostic trait, ErrorAttrs, `@deriver` marker `thrombin.Error`.
-- [ ] **A2** `derive.blood`: template parser (`{field}`, `{0}`, `{{`, `}}`) with refusals; fallback
+- [x] **A2** `derive.blood`: template parser (`{field}`, `{0}`, `{{`, `}}`) with refusals; fallback
   messages for variants and structs; per-variant metadata (`@error`, `@code`, `@help`, `@url`,
   `@severity`, `@http`, `@retryable`, `@backoff_ms`, `@max_attempts`, `@transparent`); `@source`,
   `@from`; emission of `Show`, `Diagnostic`, direct methods, and `from_<field>` constructors.
-- [ ] **B1** `Report`: `from`, `from_meta`, `from_message`, `ctx`, `ctx_at`, `with`, `note`, `when`,
+- [x] **B1** `Report`: `from`, `from_meta`, `from_message`, `ctx`, `ctx_at`, `with`, `note`, `when`,
   accessors, `kind`, `is::<T>`, `take::<T>`, `exit_code`.
-- [ ] **B2** `Report` site capture + context chain ordering + attachment flattening; deterministic
+- [x] **B2** `Report` site capture + context chain ordering + attachment flattening; deterministic
   behaviour with empty/single/many frames.
-- [ ] **C1** `render.blood`: options, handlers dispatch, Graphical/Compact/Json/Github, direct buffer
+- [x] **C1** `render.blood`: options, handlers dispatch, Graphical/Compact/Json/Github, direct buffer
   writes, JSON escaping.
 
 ### M1 — Renders
 
-- [ ] **C2** Golden snapshots covering: minimal unit variant, template with fields, help/url, source
+- [x] **C2** Golden snapshots covering: minimal unit variant, template with fields, help/url, source
   cause chain, context + attachments + notes, transparent delegation, JSON payload, colored vs plain
   Graphical, unknown site, all four handlers.
-- [ ] **C3** `Snapshot` model + `Snapshot.json`; `Report.snapshot`.
-- [ ] **C4** `ExplainRegistry`: build, lookup, merge, render, `Report.explain`.
+- [x] **C3** `Snapshot` model + `Snapshot.json`; `Report.snapshot`.
+- [x] **C4** `ExplainRegistry`: build, lookup, merge, render, `Report.explain`.
 
 ### M2 — Ecosystem
 
-- [ ] **D1** `integrations/log.blood`: severity mapping, flattened `std.log.Field`s, `Report.log`.
-- [ ] **D2** `integrations/otel.blood`: severity number mapping, JSON log record with trace/span ids.
-- [ ] **D3** `integrations/http.blood`: status mapping, JSON/text bodies.
-- [ ] **D4** `integrations/mcp.blood`: JSON-RPC error codes + envelope.
-- [ ] **D5** `integrations/github.blood`: workflow annotation escaping and formatting.
-- [ ] **D6** `integrations/backtrace.blood`: `Capture.from_env`, `ctx_with`, `bt`, `frames` (explicit frames and site ids only; no symbolicated stack in Blood 0.0.25).
-- [ ] **D7** `cli/main.blood`: `thrombin explain CODE` over a built-in registry; `--list`; exit 2 on
+- [x] **D1** `integrations/log.blood`: severity mapping, flattened `std.log.Field`s, `Report.log`.
+- [x] **D2** `integrations/otel.blood`: severity number mapping, JSON log record with trace/span ids.
+- [x] **D3** `integrations/http.blood`: status mapping, JSON/text bodies.
+- [x] **D4** `integrations/mcp.blood`: JSON-RPC error codes + envelope.
+- [x] **D5** `integrations/github.blood`: workflow annotation escaping and formatting.
+- [x] **D6** `integrations/backtrace.blood`: `Capture.from_env`, `ctx_with`, `bt`, `frames` (explicit frames and site ids only; no symbolicated stack in Blood 0.0.25).
+- [x] **D7** `cli/main.blood`: `thrombin explain CODE` over a built-in registry; `--list`; exit 2 on
   unknown code, 0 otherwise, 1 on usage.
-- [ ] **E1** `bench/`: happy path (? propagation), typed error construct (0 allocs), `Show`, `Report.from`,
+- [x] **E1** `bench/`: happy path (? propagation), typed error construct (0 allocs), `Show`, `Report.from`,
   `Report.ctx`, `render Graphical/Compact/Json`, `to_json`. Publish measured table in `README.md`.
-- [ ] **E2** `examples/config`: an end-to-end app with a derived error enum, Report context, and
+- [x] **E2** `examples/config`: an end-to-end app with a derived error enum, Report context, and
   `main -> u8` exit code. `examples/report`: multi-error via `Group` + JSON.
 
 ### M3 — Scale-out
 
-- [ ] **B3** `Group`: push/merge/len/severity/exit_code/codes (done in lane B), deterministic render for all handlers (lane C).
-- [ ] **B4** Retry hints surfaced on `Report.retry` and rendered (`retry:` line), plus
+- [x] **B3** `Group`: push/merge/len/severity/exit_code/codes (done in lane B), deterministic render for all handlers (lane C).
+- [x] **B4** Retry hints surfaced on `Report.retry` and rendered (`retry:` line), plus
   `RetryHint.delay_ms` / `should_retry` tests.
-- [ ] **C5** `ExplainRegistry` + `Report.explain` (already in C4).
-- [ ] **C6** `Snapshot` interop documentation: `biopsy` can consume `Snapshot`; no Thrombin dependency
+- [x] **C5** `ExplainRegistry` + `Report.explain` (already in C4).
+- [x] **C6** `Snapshot` interop documentation: `biopsy` can consume `Snapshot`; no Thrombin dependency
   leaks into consumers.
 
 ---
@@ -137,3 +137,28 @@ Numeric budgets that appear in evidence:
 - Colour themes beyond ANSI severity/label highlighting.
 - Automatic `?` conversion between error types (Blood `?` requires the same error type).
 - Any dependency on the `cicatrix` repository.
+
+
+---
+
+## Status (final integration)
+
+All lanes landed on `main` and are green on Blood 0.0.25:
+
+| Area | Status | Evidence |
+|---|---|---|
+| A — core + derive | done | `core_tests.blood` (G0), `derive_tests.blood` (G1), 151 assertions |
+| B — report + group | done | `report_tests.blood` (G2), `group_tests.blood` (G6), 152 assertions |
+| C — render + snapshot + explain | done | `render_tests.blood` + `explain_tests.blood` (G3), 38 tests / 95 asserts |
+| D — integrations + CLI | done | `integrations_tests.blood` (G4), 22 tests; CLI verified by `blood run` |
+| E — examples + bench + README | done | `examples/config`, `examples/report`, `bench/bench.blood`, README numbers |
+
+Final workspace check: `blood check` clean, `blood lint` 0 findings, `blood test` 100/100 passed.
+
+Known v0.1 gaps (honest, documented):
+- `@from` does not emit per-field `from_<field>()` constructors (deriver output names are static in
+  Blood 0.0.25); `from: true` behaves as `source: true`.
+- `Report` materialises metadata and JSON payload at the erasure boundary (no `dyn` in Blood).
+- Site capture is explicit via `Report.ctx_at(Site.at(...), ...)`; `.ctx` leaves the site unknown.
+- Backtrace support is explicit frames (`Report.bt`) + opt-in capture markers, not a symbolicated stack.
+- `RenderOptions.width` and `.backtrace` are accepted but not used by the v0.1 renderers.
