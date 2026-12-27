@@ -153,7 +153,12 @@ All lanes landed on `main` and are green on Blood 0.0.25:
 | D — integrations + CLI | done | `integrations_tests.blood` (G4), 22 tests; CLI verified by `blood run` |
 | E — examples + bench + README | done | `examples/config`, `examples/report`, `bench/bench.blood`, README numbers |
 
-Final workspace check: `blood check` clean, `blood lint` 0 findings, `blood test` 100/100 passed.
+Final workspace check: `blood check` clean, `blood lint` 0 findings, `blood test` 185/185 passed.
+
+Hardening pass (after the initial swarm): see [docs/hardening.md](docs/hardening.md). Secure rendering
+by default (control-byte escaping, GitHub escaping, `max_text_bytes`, `jsonrpc_string`), zero-clone
+report rendering, adversarial gate G8 (17 tests incl. deterministic pseudo-fuzz), and release
+benchmarks showing `Report.render` Graphical 243 ns/op, Compact 142 ns/op, Json 318 ns/op.
 
 Closed after initial integration:
 - `@from` now emits `T.from(cause)` for a single-field `@from` variant/struct; every other type gets
