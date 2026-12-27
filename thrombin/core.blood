@@ -212,7 +212,9 @@ pub trait Error {}
 priv fn push_hex_nibble(mut out: str, b: u8) -> () {
     let hex: str = "0123456789abcdef"
     let idx: u64 = b.to_u64()
-    std.text.push(mut out, hex[idx..idx + 1u64])
+    if idx < 16u64 {
+        std.text.push(mut out, hex[idx..idx + 1u64])
+    }
 }
 
 /// Escape control bytes (C0, DEL, C1) as `\u00XX` so untrusted text is safe in a terminal or log.

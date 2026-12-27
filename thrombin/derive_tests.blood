@@ -228,6 +228,75 @@ test "gate G1: template and attribute refusals are reported as reasons" {
 }
 
 @derive(Copy, thrombin.Error, std.Json)
+@thrombin.Error(error: "low edge", severity: "debug", http: 100, retryable: true, backoff_ms: 0, max_attempts: 4294967295)
+pub enum EdgeLow {
+    Low,
+}
+
+@derive(Copy, thrombin.Error, std.Json)
+pub enum EdgeHigh {
+    @thrombin.Error(error: "high edge", severity: "critical", http: 599, retryable: false)
+    High,
+    @thrombin.Error(error: "tiny edge", severity: "info", http: 418)
+    Tiny,
+}
+
+test "gate G1: attribute boundary values derive without overflow" {
+    let low = EdgeLow.Low
+    assert EdgeLow.message(low) == "low edge"
+    assert EdgeLow.severity(low) == Severity.Debug
+    assert EdgeLow.http_status(low) == 100u16
+    assert EdgeLow.retry(low) == RetryHint { retryable: true, backoff_ms: 0u64, max_attempts: 4294967295u32 }
+    assert EdgeLow.retry(low).should_retry(4294967294u32)
+    assert !EdgeLow.retry(low).should_retry(4294967295u32)
+    let high = EdgeHigh.High
+    assert EdgeHigh.message(high) == "high edge"
+    assert EdgeHigh.severity(high) == Severity.Critical
+    assert EdgeHigh.http_status(high) == 599u16
+    assert EdgeHigh.retry(high) == RetryHint.none()
+    let tiny = EdgeHigh.Tiny
+    assert EdgeHigh.message(tiny) == "tiny edge"
+    assert EdgeHigh.severity(tiny) == Severity.Info
+    assert EdgeHigh.http_status(tiny) == 418u16
+}
+
+test "gate G1: template parser handles unicode and boundary placeholders" {
+    assert template_problem("café {a}", ["a"]) is .None
+    assert template_problem("{a} é", ["a"]) is .None
+    assert template_problem("é", []) is .None
+    assert template_problem("{{}}", []) is .None
+    assert template_problem("{{a}}", ["a"]) is .None
+    assert template_problem("{0}", ["0"]) is .None
+    assert template_problem("{a}{a}", ["a"]) is .None
+    assert template_problem("a{b}{c}", ["b", "c"]) is .None
+    assert template_problem("{4294967296}", []) is .Some { .. }
+    assert template_problem("{999999999999999999999999}", []) is .Some { .. }
+    assert template_problem("{", []) is .Some { .. }
+    assert template_problem("}", []) is .Some { .. }
+    assert template_problem("{a", ["a"]) is .Some { .. }
+    assert template_problem("a}", ["a"]) is .Some { .. }
+    assert template_problem("{{a}", ["a"]) is .Some { .. }
+    assert template_problem("{a}}", ["a"]) is .Some { .. }
+}
+
+test "gate G1: attribute validators reject out-of-range boundaries" {
+    assert severity_problem("") is .Some { .. }
+    assert severity_problem("Error") is .Some { .. }
+    assert severity_problem("critical") is .None
+    assert http_problem(100) is .None
+    assert http_problem(599) is .None
+    assert http_problem(0) is .Some { .. }
+    assert http_problem(4294967295) is .Some { .. }
+    assert retry_problem(0, 1) is .None
+    assert retry_problem(9223372036854775807, 4294967295) is .None
+    assert retry_problem(-1, 1) is .Some { .. }
+    assert retry_problem(0, 0) is .Some { .. }
+    assert retry_problem(0, -1) is .Some { .. }
+    assert retry_problem(0, 4294967296) is .Some { .. }
+    assert retry_problem(0, 9223372036854775807) is .Some { .. }
+}
+
+@derive(Copy, thrombin.Error, std.Json)
 pub enum FromCause {
     @thrombin.Error(error: "from cause: {cause}", code: "FROM-1")
     Wrapped {

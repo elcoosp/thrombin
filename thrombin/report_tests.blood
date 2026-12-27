@@ -324,3 +324,183 @@ test "gate G2: frames starts empty and payload is empty for message reports" {
     assert Report.attachments(r).len() == 0u64
     assert Report.context(r).len() == 0u64
 }
+
+@derive(Copy)
+pub struct ChainError {
+    pub n: u64,
+}
+
+impl thrombin.Diagnostic for ChainError {
+    fn message(_x: ChainError) -> str {
+        "chain root"
+    }
+    fn code(_x: ChainError) -> str {
+        "CHN-1"
+    }
+    fn severity(_x: ChainError) -> thrombin.Severity {
+        thrombin.Severity.Error
+    }
+    fn help(_x: ChainError) -> str {
+        ""
+    }
+    fn url(_x: ChainError) -> str {
+        ""
+    }
+    fn retry(_x: ChainError) -> thrombin.RetryHint {
+        thrombin.RetryHint.none()
+    }
+    fn http_status(_x: ChainError) -> u16 {
+        500u16
+    }
+    fn causes(x: ChainError) -> Vec<str> {
+        let out: Vec<str> = []
+        for i in 0u64..x.n {
+            out.push("cause ${i}")
+        }
+        out
+    }
+    fn type_name() -> str {
+        "ChainError"
+    }
+}
+
+priv fn report_with_payload(kind: str, payload: str) -> Report {
+    Report {
+        kind: kind.clone(),
+        message: "",
+        code: "",
+        severity: Severity.Error,
+        help: "",
+        url: "",
+        retry: RetryHint.none(),
+        http: 500u16,
+        causes: [],
+        frames: [],
+        attachments: [],
+        notes: [],
+        payload: payload.clone(),
+        bt: [],
+    }
+}
+
+test "gate G2: take returns none for an empty payload" {
+    let r: Report = report_with_payload("TestError", "")
+    let got: Option<TestError> = Report.take<TestError>(move r)
+    assert got is .None
+}
+
+test "gate G2: take returns none for malformed json" {
+    let r: Report = report_with_payload("TestError", "{bad")
+    let got: Option<TestError> = Report.take<TestError>(move r)
+    assert got is .None
+}
+
+test "gate G2: take returns none for truncated json" {
+    let r: Report = report_with_payload("TestError", "{\"Missing\":{\"path\":\"/etc/app.toml\"")
+    let got: Option<TestError> = Report.take<TestError>(move r)
+    assert got is .None
+}
+
+test "gate G2: take returns none for wrong-shape json" {
+    let bad_path: Report = report_with_payload("TestError", "{\"Missing\":{\"path\":123}}")
+    let got1: Option<TestError> = Report.take<TestError>(move bad_path)
+    assert got1 is .None
+    let bad_variant: Report = report_with_payload("TestError", "{\"Unknown\":{\"path\":\"x\"}}")
+    let got2: Option<TestError> = Report.take<TestError>(move bad_variant)
+    assert got2 is .None
+    let list: Report = report_with_payload("TestError", "[]")
+    let got3: Option<TestError> = Report.take<TestError>(move list)
+    assert got3 is .None
+    let nul: Report = report_with_payload("TestError", "null")
+    let got4: Option<TestError> = Report.take<TestError>(move nul)
+    assert got4 is .None
+}
+
+test "gate G2: take returns none for an oversized truncated payload without panicking" {
+    let big: str = "{\"Missing\":{\"path\":\""
+    for _ in 0u64..8192u64 {
+        big.push("x")
+    }
+    let r: Report = report_with_payload("TestError", big)
+    let got: Option<TestError> = Report.take<TestError>(move r)
+    assert got is .None
+}
+
+test "gate G2: take decodes an oversized valid payload" {
+    let big: str = ""
+    for _ in 0u64..8192u64 {
+        big.push("x")
+    }
+    let payload: str = "{\"Missing\":{\"path\":\"${big}\"}}"
+    let r: Report = report_with_payload("TestError", payload)
+    let got: Option<TestError> = Report.take<TestError>(move r)
+    assert got is .Some { value } && value == TestError.Missing { path: big }
+}
+
+test "gate G2: take checks the kind before decoding a valid payload" {
+    let r: Report = report_with_payload("TestError", "{\"Missing\":{\"path\":\"/etc/app.toml\"}}")
+    let got: Option<OtherError> = Report.take<OtherError>(move r)
+    assert got is .None
+}
+
+test "gate G2: take preserves the payload through ctx, with, note and when chains" {
+    let r: Report = Report.from<TestError>(test_fatal())
+    r = Report.ctx_at(move r, Site.at("a.blood", 1u32, 2u32), "outer")
+    r = Report.ctx(move r, "inner").with("k", "v")
+    r = Report.note(move r, "note").when(true, "when")
+    let got: Option<TestError> = Report.take<TestError>(move r)
+    assert got is .Some { value } && value == test_fatal()
+}
+
+test "gate G2: take round-trips non-ASCII and control characters in fields" {
+    let weird: str = "caf\u{00e9}\n\t\x01\x1b\"\\ <>&"
+    let r: Report = Report.from<TestError>(TestError.Missing { path: weird.clone() })
+    assert Report.message(r) == "missing ${weird}"
+    assert Report.payload(r).contains("\\n")
+    let got: Option<TestError> = Report.take<TestError>(move r)
+    assert got is .Some { value } && value == TestError.Missing { path: weird.clone() }
+}
+
+test "gate G7: causes chain with fifty entries survives erasure" {
+    let r: Report = Report.from_meta<ChainError>(ChainError { n: 50u64 })
+    let cs: Vec<str> = Report.causes(r)
+    assert cs.len() == 50u64
+    assert cs[0u64] == "cause 0"
+    assert cs[49u64] == "cause 49"
+    assert Report.kind(r) == "ChainError"
+    assert Report.exit_code(r) == 1u8
+}
+
+test "gate G7: two thousand context frames stay ordered without panicking" {
+    let r: Report = Report.from_message("root")
+    for i in 0u64..2000u64 {
+        r = Report.ctx(move r, "frame ${i}")
+    }
+    let frames: Vec<Frame> = Report.context(r)
+    assert frames.len() == 2000u64
+    assert frames[0u64].message == "frame 1999"
+    assert frames[1999u64].message == "frame 0"
+    assert !Site.is_known(Report.site(r))
+    assert Report.attachments(r).len() == 0u64
+}
+
+test "gate G7: empty strings stay intact across report operations" {
+    let r: Report = Report.from_message("")
+    r = Report.ctx_at(move r, Site.at("", 0u32, 0u32), "")
+    r = Report.with(move r, "", "")
+    r = Report.note(move r, "")
+    r = Report.when(move r, true, "")
+    assert Report.message(r) == ""
+    assert Report.kind(r) == ""
+    assert Report.code(r) == ""
+    assert Report.context(r).len() == 1u64
+    assert Report.context(r)[0u64].message == ""
+    assert Report.attachments(r).len() == 1u64
+    assert Report.attachments(r)[0u64].key == ""
+    assert Report.attachments(r)[0u64].value == ""
+    assert Report.notes(r).len() == 2u64
+    assert Report.notes(r)[0u64] == ""
+    assert !Site.is_known(Report.site(r))
+    let gone: Option<TestError> = Report.take<TestError>(move r)
+    assert gone is .None
+}

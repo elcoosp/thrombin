@@ -50,30 +50,26 @@ priv fn empty_report() -> Report {
 }
 
 priv fn from_diagnostic<T: thrombin.Diagnostic>(e: T) -> Report {
-    let out: Report = empty_report()
-    out.kind = thrombin.Diagnostic.type_name<T>()
-    out.message = thrombin.Diagnostic.message(e)
-    out.code = thrombin.Diagnostic.code(e)
-    out.severity = thrombin.Diagnostic.severity(e)
-    out.help = thrombin.Diagnostic.help(e)
-    out.url = thrombin.Diagnostic.url(e)
-    out.retry = thrombin.Diagnostic.retry(e)
-    out.http = thrombin.Diagnostic.http_status(e)
-    out.causes = thrombin.Diagnostic.causes(e)
-    out
+    Report {
+        kind: thrombin.Diagnostic.type_name<T>(),
+        message: thrombin.Diagnostic.message(e),
+        code: thrombin.Diagnostic.code(e),
+        severity: thrombin.Diagnostic.severity(e),
+        help: thrombin.Diagnostic.help(e),
+        url: thrombin.Diagnostic.url(e),
+        retry: thrombin.Diagnostic.retry(e),
+        http: thrombin.Diagnostic.http_status(e),
+        causes: thrombin.Diagnostic.causes(e),
+        frames: [],
+        attachments: [],
+        notes: [],
+        payload: "",
+        bt: [],
+    }
 }
 
 pub fn Report.from<T: thrombin.Diagnostic + std.Json>(e: T) -> Report {
-    let out: Report = empty_report()
-    out.kind = thrombin.Diagnostic.type_name<T>()
-    out.message = thrombin.Diagnostic.message(e)
-    out.code = thrombin.Diagnostic.code(e)
-    out.severity = thrombin.Diagnostic.severity(e)
-    out.help = thrombin.Diagnostic.help(e)
-    out.url = thrombin.Diagnostic.url(e)
-    out.retry = thrombin.Diagnostic.retry(e)
-    out.http = thrombin.Diagnostic.http_status(e)
-    out.causes = thrombin.Diagnostic.causes(e)
+    let out: Report = from_diagnostic<T>(e)
     out.payload = std.json.encode<T>(e)
     out
 }
@@ -150,13 +146,15 @@ pub fn Report.site(r: Report) -> Site {
 
 pub fn Report.ctx(move r: Report, msg: str) -> Report {
     let out: Report = r
-    out.frames.push(empty_frame(msg, Site.here()))
+    let frame: Frame = Frame { message: msg.clone(), site: Site.here(), attachments: [], notes: [] }
+    out.frames.push(move frame)
     out
 }
 
 pub fn Report.ctx_at(move r: Report, site: Site, msg: str) -> Report {
     let out: Report = r
-    out.frames.push(empty_frame(msg, site))
+    let frame: Frame = Frame { message: msg.clone(), site: site.clone(), attachments: [], notes: [] }
+    out.frames.push(move frame)
     out
 }
 
@@ -200,9 +198,8 @@ pub fn Report.take<T: thrombin.Diagnostic + std.Json>(move r: Report) -> Option<
     if r.kind != thrombin.Diagnostic.type_name<T>() {
         return .None
     }
-    let text: str = r.payload.clone()
     let out: Option<T> = try {
-        .Some(std.json.decode<T>(text)?)
+        .Some(std.json.decode<T>(r.payload)?)
     } catch {
         std.json.Bad => .None
     }
