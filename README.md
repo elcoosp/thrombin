@@ -200,14 +200,14 @@ fixed upstream in v0.1.0. No thrombin invariant failed.
 
 ## Adopting thrombin
 
-Thrombin is the shared error/diagnostic layer for the Blood stack: one `@derive`, one `Report`, and
-four renderers (`Graphical`, `Compact`, `Json`, `Github`) that every library can emit. Add it as a
-pinned GitHub dependency (`blood pkg add github:elcoosp/thrombin@<commit> --path thrombin --name thrombin`)
-or copy the snippets below.
+Thrombin can sit underneath another library's diagnostics without requiring that library to replace
+its own error model. Add it as a pinned GitHub dependency
+(`blood pkg add github:elcoosp/thrombin@<commit> --path thrombin --name thrombin`) or use the two
+integration forms below.
 
-### Typed libraries (clot, trabecule)
+### Typed error enums
 
-Own your error enum and derive diagnostics once; `Report.from<T>` erases it for propagation:
+If a library owns an error enum, derive the diagnostic once and erase it at API boundaries:
 
 ```blood
 @derive(thrombin.Error, Eq, std.Json)
@@ -224,37 +224,37 @@ let r: thrombin.Report = thrombin.Report.from<StoreError>(StoreError.RowMissing 
 let text: str = thrombin.Report.render(r, thrombin.Handler.Compact)
 ```
 
-Return `fails { thrombin.Report }` across your APIs, or convert at the boundary with
-`Report.from<T>(e)`. Severity drives `Report.exit_code`.
+Return `fails { thrombin.Report }` across the API, or convert at the boundary with
+`Report.from<T>(e)`.
 
-### Foreign diagnostics (aorte CLI, glotte i18n, bsx source maps)
+### Existing diagnostic models
 
-Libraries that already own their messages, plural rules or source spans can feed the neutral
-`Snapshot` model without adopting the derive macro. `Snapshot.render` and `Snapshot.render_with`
-run the same four handlers, including sanitization and width options:
+A library that already produces messages, codes, severities or source locations can build a neutral
+`Snapshot` and render it with thrombin, without deriving anything. `Snapshot.render` and
+`Snapshot.render_with` run the same four handlers, including sanitization and width options:
 
 ```blood
 let snap: thrombin.Snapshot = thrombin.Snapshot {
-    kind: "bsx.CompileError",
-    message: localized_message,          // glotte: translated + pluralized text
-    code: "BSX-001",
+    kind: "example.Diagnostic",
+    message: message,
+    code: "EX-001",
     severity: thrombin.Severity.Error,
-    help: "check the source span",
-    url: "https://example.dev/bsx/errors/",
+    help: help,
+    url: "",
     retry: thrombin.RetryHint.none(),
     http_status: 422u16,
-    causes: ["parser expected a declaration"],
+    causes: [],
     context: [thrombin.Frame {
-        message: "compiling main.bsx",
-        site: thrombin.Site.at(file, line, col),   // bsx: mapped source location
+        message: "compiling unit",
+        site: thrombin.Site.at(file, line, col),
         attachments: [],
         notes: [],
     }],
-    attachments: [thrombin.Attachment { key: "span", value: "12:7..12:15" }],
+    attachments: [],
     notes: [],
-    payload: "{\"line\":12}",
+    payload: "",
     site: thrombin.Site.at(file, line, col),
-    backtrace: ["bsx.parser.parse"],
+    backtrace: [],
 }
 let cli_text: str = thrombin.Snapshot.render_with(
     snap,
@@ -263,14 +263,9 @@ let cli_text: str = thrombin.Snapshot.render_with(
 )
 ```
 
-- **aorte** renders any library's error through `Snapshot.render_with` or `Report.render_with` and
-  uses `thrombin.Group` for multi-error CLI output and `Report.exit_code` for process status.
-- **glotte** supplies the localized `message`, `help` and `notes`; derivations never need to know
-  about translation.
-- **bsx** maps its source spans to `thrombin.Site`/`Frame.site`; `Report.site` feeds the `at:` line
-  and GitHub `file=/line=` annotations automatically.
-- Both paths interoperate: `Report.snapshot(r)` exports a report, and
-  `Report.from_snapshot(s)` rehydrates a snapshot for rendering.
+Use `Snapshot.render` for the default options, or `Snapshot.render_with` to control color, width,
+sanitization and text clamping. `Report.snapshot(r)` exports a report, and
+`Report.from_snapshot(s)` rehydrates a snapshot for rendering.
 
 ## Status and support
 
