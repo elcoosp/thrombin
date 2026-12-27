@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="480" viewBox="0 0 1200 480">
+  <rect x="8" y="8" width="1184" height="464" rx="44" fill="#F8FAFC" stroke="#E5E7EB" stroke-width="4"/>
+  <g transform="translate(70 90)">
+    <path d="M20 110 L205 110" stroke="#C81E2B" stroke-width="26" stroke-linecap="round"/>
+    <path d="M20 110 L128 30" stroke="#E0525C" stroke-width="14" stroke-linecap="round" opacity="0.85"/>
+    <path d="M205 110 L128 30" stroke="#9E1520" stroke-width="14" stroke-linecap="round" opacity="0.85"/>
+    <path d="M112 110 L112 285" stroke="#C81E2B" stroke-width="26" stroke-linecap="round"/>
+    <path d="M112 285 L52 330" stroke="#E0525C" stroke-width="12" stroke-linecap="round" opacity="0.8"/>
+    <path d="M112 285 L172 330" stroke="#9E1520" stroke-width="12" stroke-linecap="round" opacity="0.8"/>
+    <circle cx="128" cy="30" r="13" fill="#C81E2B"/>
+    <circle cx="112" cy="110" r="16" fill="#1F2937"/>
+    <circle cx="112" cy="285" r="12" fill="#C81E2B"/>
+  </g>
+  <text x="440" y="292" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="156" font-weight="700" letter-spacing="-3" fill="#1F2937">thrombin</text>
+</svg>
