@@ -15,6 +15,9 @@ jobs:
           curl -fsSLO https://github.com/anomalyco/blood/raw/v0.0.25/tools/install/install.sh
           sh install.sh --version 0.0.25
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - name: Fetch pinned GitHub dependencies
+        run: |
+          blood pkg fetch
       - name: Check, lint and test
         run: |
           blood load .
