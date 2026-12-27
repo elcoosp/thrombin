@@ -16,10 +16,24 @@ pub fn Report.log_level(r: Report) -> std.log.Level {
 }
 
 pub fn Report.log_fields(r: Report) -> Vec<std.log.Field> {
-    let _ = r
-    []
+    let out: Vec<std.log.Field> = []
+    out.push(.Str("code", r.code))
+    match r.severity {
+        Severity.Debug => out.push(.Str("severity", "debug")),
+        Severity.Info => out.push(.Str("severity", "info")),
+        Severity.Warning => out.push(.Str("severity", "warning")),
+        Severity.Error => out.push(.Str("severity", "error")),
+        Severity.Critical => out.push(.Str("severity", "critical")),
+    }
+    out.push(.Str("kind", r.kind))
+    out.push(.Uint("causes", r.causes.len()))
+    out.push(.Uint("context", r.frames.len()))
+    out.push(.Str("error", r.message))
+    out
 }
 
 pub fn Report.log(r: Report) needs { std.Log } {
-    std.Log.log(Report.log_level(r), "thrombin", Report.message(r), Report.log_fields(r), .None)
+    let level: std.log.Level = Report.log_level(r)
+    let fields: Vec<std.log.Field> = Report.log_fields(r)
+    std.Log.log(level, "thrombin", r.message, fields, .None)
 }

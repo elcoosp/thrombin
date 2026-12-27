@@ -1,13 +1,33 @@
 /// JSON-RPC / MCP error envelope adapter. Owned by lane D.
 namespace thrombin
 
+priv fn mcp_usage_like(code: str) -> bool {
+    std.text.starts_with(code, "USAGE") || std.text.starts_with(code, "INVALID")
+}
+
 pub fn Report.jsonrpc_code(r: Report) -> i64 {
-    let _ = r
-    -32603
+    let status: u16 = r.http
+    if status >= 400u16 && status <= 499u16 && std.text.len(r.code) > 0u64 {
+        return -32602i64
+    }
+    if mcp_usage_like(r.code) {
+        return -32602i64
+    }
+    -32603i64
 }
 
 pub fn Report.jsonrpc(move r: Report, id: str) -> str {
-    let _ = r
-    let _ = id
-    ""
+    let code: i64 = Report.jsonrpc_code(r)
+    let body: str = Report.render(r, Handler.Json)
+    let b: std.text.Builder = std.text.Builder.new()
+    std.text.Builder.push_str(mut b, "{\"jsonrpc\":\"2.0\",\"id\":")
+    std.text.Builder.push_str(mut b, id)
+    std.text.Builder.push_str(mut b, ",\"error\":{\"code\":")
+    std.text.Builder.push_i64(mut b, code)
+    std.text.Builder.push_str(mut b, ",\"message\":\"")
+    std.text.Builder.push_str(mut b, integrations_json_escape(r.message))
+    std.text.Builder.push_str(mut b, "\",\"data\":")
+    std.text.Builder.push_str(mut b, body)
+    std.text.Builder.push_str(mut b, "}}")
+    std.text.Builder.finish(move b)
 }

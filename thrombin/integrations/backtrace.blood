@@ -7,17 +7,34 @@ pub struct Capture {
     pub backtrace: bool = false,
 }
 
+priv fn backtrace_env_flag(get: fn(str) -> Option<str>, name: str, default: bool) -> bool {
+    let raw: Option<str> = get(name)
+    if raw is .Some(v) {
+        if v == "0" || v == "false" {
+            return false
+        }
+        return true
+    }
+    default
+}
+
 pub fn Capture.from_env(get: fn(str) -> Option<str>) -> Capture {
-    let _ = get
-    Capture { site: true, backtrace: false }
+    let site: bool = backtrace_env_flag(get, "THROMBIN_SITE", true)
+    let bt: bool = backtrace_env_flag(get, "THROMBIN_BACKTRACE", false)
+    Capture { site: site, backtrace: bt }
 }
 
 pub fn Report.ctx_with(move r: Report, msg: str, c: Capture) -> Report {
-    let _ = c
-    Report.ctx(move r, msg)
+    let out: Report = Report.ctx(move r, msg)
+    if c.backtrace {
+        let site: str = Site.render(Report.site(out))
+        return Report.bt(move out, "frame@${site}")
+    }
+    out
 }
 
 pub fn Report.bt(move r: Report, frame: str) -> Report {
-    let _ = frame
-    r
+    let out: Report = r
+    out.bt.push(frame.clone())
+    out
 }
