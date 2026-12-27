@@ -98,7 +98,8 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
     }
     let found: Option<thrombin.ExplainEntry> = thrombin.ExplainRegistry.find(reg, arg)
     if found is .None {
-        let _ = write_line("unknown error code: ${arg}")
+        let safe: str = thrombin.sanitize_text(arg)
+        let _ = write_line("unknown error code: ${safe}")
         return 2u8
     }
     let text: str = thrombin.ExplainRegistry.render(reg, arg)

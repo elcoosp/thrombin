@@ -16,18 +16,31 @@ pub fn Report.jsonrpc_code(r: Report) -> i64 {
     -32603i64
 }
 
-pub fn Report.jsonrpc(move r: Report, id: str) -> str {
+/// Shared envelope builder: `id_json` is already a valid JSON value token.
+priv fn mcp_envelope(move r: Report, id_json: str) -> str {
     let code: i64 = Report.jsonrpc_code(r)
     let body: str = Report.render(r, Handler.Json)
     let b: std.text.Builder = std.text.Builder.new()
     std.text.Builder.push_str(mut b, "{\"jsonrpc\":\"2.0\",\"id\":")
-    std.text.Builder.push_str(mut b, id)
+    std.text.Builder.push_str(mut b, id_json)
     std.text.Builder.push_str(mut b, ",\"error\":{\"code\":")
     std.text.Builder.push_i64(mut b, code)
-    std.text.Builder.push_str(mut b, ",\"message\":\"")
-    std.text.Builder.push_str(mut b, integrations_json_escape(r.message))
-    std.text.Builder.push_str(mut b, "\",\"data\":")
+    std.text.Builder.push_str(mut b, ",\"message\":")
+    integrations_push_json_str(mut b, r.message)
+    std.text.Builder.push_str(mut b, ",\"data\":")
     std.text.Builder.push_str(mut b, body)
     std.text.Builder.push_str(mut b, "}}")
     std.text.Builder.finish(move b)
+}
+
+/// Envelope with a trusted raw JSON token as `id` (for example `"1"`, `"null"`).
+pub fn Report.jsonrpc(move r: Report, id: str) -> str {
+    mcp_envelope(move r, id)
+}
+
+/// Envelope that encodes an untrusted `id` as a proper JSON string, escaping
+/// quotes, backslashes and all control bytes 0x00..0x1f.
+pub fn Report.jsonrpc_string(move r: Report, id: str) -> str {
+    let quoted: str = "\"${integrations_json_escape(id)}\""
+    mcp_envelope(move r, quoted)
 }

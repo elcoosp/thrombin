@@ -15,6 +15,10 @@ pub fn Report.log_level(r: Report) -> std.log.Level {
     Severity.to_log(Report.severity(r))
 }
 
+/// Structured fields are data for downstream log sinks, not a terminal surface:
+/// values are passed through verbatim and never ANSI/control-escaped here.
+/// A terminal caller that wants one-line-safe output uses `Report.render(r, Compact)`.
+/// Empty metadata yields empty strings, zero counts and never panics.
 pub fn Report.log_fields(r: Report) -> Vec<std.log.Field> {
     let out: Vec<std.log.Field> = []
     out.push(.Str("code", r.code))
