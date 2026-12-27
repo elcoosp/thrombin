@@ -64,7 +64,16 @@ priv fn from_diagnostic<T: thrombin.Diagnostic>(e: T) -> Report {
 }
 
 pub fn Report.from<T: thrombin.Diagnostic + std.Json>(e: T) -> Report {
-    let out: Report = from_diagnostic<T>(e)
+    let out: Report = empty_report()
+    out.kind = thrombin.Diagnostic.type_name<T>()
+    out.message = thrombin.Diagnostic.message(e)
+    out.code = thrombin.Diagnostic.code(e)
+    out.severity = thrombin.Diagnostic.severity(e)
+    out.help = thrombin.Diagnostic.help(e)
+    out.url = thrombin.Diagnostic.url(e)
+    out.retry = thrombin.Diagnostic.retry(e)
+    out.http = thrombin.Diagnostic.http_status(e)
+    out.causes = thrombin.Diagnostic.causes(e)
     out.payload = std.json.encode<T>(e)
     out
 }
@@ -85,14 +94,18 @@ pub fn Report.from_frame(msg: str, site: Site) -> Report {
     r
 }
 
-pub fn Report.message(r: Report) -> str { r.message.clone() }
+pub fn Report.message(r: Report) -> str {
+    r.message.clone()
+}
 pub fn Report.code(r: Report) -> str { r.code.clone() }
 pub fn Report.severity(r: Report) -> Severity { r.severity }
 pub fn Report.help(r: Report) -> str { r.help.clone() }
 pub fn Report.url(r: Report) -> str { r.url.clone() }
 pub fn Report.retry(r: Report) -> RetryHint { r.retry }
 pub fn Report.http_status(r: Report) -> u16 { r.http }
-pub fn Report.causes(r: Report) -> Vec<str> { r.causes.clone() }
+pub fn Report.causes(r: Report) -> Vec<str> {
+    r.causes.clone()
+}
 pub fn Report.notes(r: Report) -> Vec<str> { r.notes.clone() }
 pub fn Report.payload(r: Report) -> str { r.payload.clone() }
 pub fn Report.kind(r: Report) -> str { r.kind.clone() }

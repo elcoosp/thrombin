@@ -192,6 +192,7 @@ pub struct ErrorAttrs {
         "fn {T}.retry",
         "fn {T}.http_status",
         "fn {T}.causes",
+        "fn {T}.from",
     ],
     uses: [
         std.Show,

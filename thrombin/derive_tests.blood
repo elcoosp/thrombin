@@ -226,3 +226,33 @@ test "gate G1: template and attribute refusals are reported as reasons" {
     assert http_problem(99) is .Some { .. }
     assert http_problem(600) is .Some { .. }
 }
+
+@derive(Copy, thrombin.Error, std.Json)
+pub enum FromCause {
+    @thrombin.Error(error: "from cause: {cause}", code: "FROM-1")
+    Wrapped {
+        @thrombin.Error(from: true)
+        cause: RootError,
+    },
+    @thrombin.Error(error: "plain", code: "FROM-2")
+    Plain,
+}
+
+test "gate G1: an @from field generates a typed from constructor" {
+    let root: RootError = RootError.Boom
+    let e: FromCause = FromCause.from(move root)
+    assert std.text.show(e) == "from cause: root failure"
+    assert FromCause.code(e) == "FROM-1"
+}
+
+test "gate G1: the @from constructor preserves the cause chain" {
+    let root: RootError = RootError.Boom
+    let e: FromCause = FromCause.from(move root)
+    assert FromCause.causes(e) == ["root failure"]
+}
+
+test "gate G1: types without @from get the reflexive from constructor" {
+    let e: UnitError = UnitError.Boom
+    let same: UnitError = UnitError.from(move e)
+    assert std.text.show(same) == "unit failure"
+}

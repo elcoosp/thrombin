@@ -155,12 +155,20 @@ All lanes landed on `main` and are green on Blood 0.0.25:
 
 Final workspace check: `blood check` clean, `blood lint` 0 findings, `blood test` 100/100 passed.
 
+Closed after initial integration:
+- `@from` now emits `T.from(cause)` for a single-field `@from` variant/struct; every other type gets
+  the reflexive identity `T.from(x)` (deriver output names stay static). Multiple `@from` or
+  multi-field `@from` is refused.
+- `RenderOptions.width` wraps lines and `RenderOptions.backtrace` reveals explicit frames across all
+  handlers, with `Snapshot.backtrace` and JSON support.
+- Renderer behaviour, retry lines, Group headers and Thrombin CLI exit codes are reconciled with docs.
+
 Known v0.1 gaps (honest, documented):
-- `@from` does not emit per-field `from_<field>()` constructors (deriver output names are static in
-  Blood 0.0.25); `from: true` behaves as `source: true`.
-- `Report` materialises metadata and JSON payload at the erasure boundary (no `dyn` in Blood).
+- `Report` materialises metadata, message and JSON payload at the erasure boundary (no `dyn` in Blood).
 - Site capture is explicit via `Report.ctx_at(Site.at(...), ...)`; `.ctx` leaves the site unknown.
-- Backtrace support is explicit frames (`Report.bt`) + opt-in capture markers, not a symbolicated stack.
-- Site capture remains explicit (`Report.ctx_at`); Blood 0.0.25 still has no public `std.Site`/`@caller` surface.
+- Backtrace support is explicit frames (`Report.bt`) + opt-in capture markers, not a symbolicated stack
+  (Blood 0.0.25 has no stack-capture API).
+- Site capture remains explicit (`Report.ctx_at`); Blood 0.0.25's `@caller` feature requires a
+  `std.Site` type that the stdlib does not expose yet.
 - `RenderOptions.width` wraps Graphical/Compact/Github lines at the given byte width; `.backtrace`
   reveals explicit `Report.bt`/`ctx_with` frames in all handlers and in JSON (`backtrace` array).

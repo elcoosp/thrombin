@@ -72,7 +72,7 @@ pub fn Report.otel(r: Report, trace_id: str, span_id: str) -> str {
     integrations_push_json_str(mut b, r.url)
     std.text.Builder.push_str(mut b, ",\"causes\":[")
     let i: u64 = 0u64
-    for c in r.causes {
+    for c in Report.causes(r) {
         if i > 0u64 {
             std.text.Builder.push_str(mut b, ",")
         }

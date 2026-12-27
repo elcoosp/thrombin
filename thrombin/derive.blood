@@ -746,6 +746,41 @@ priv fn read_param(move name: str, ty: std.meta.Ty) -> std.meta.ParamSig {
     }
 }
 
+@derive(Copy)
+priv struct FromSpec {
+    priv case_idx: u64,
+    priv field_idx: u64,
+}
+
+priv fn find_from(cases: Vec<Case>) -> Option<FromSpec> fails { std.meta.Refused } {
+    let found: Option<FromSpec> = .None
+    let count: u64 = 0u64
+    for ci in 0..cases.len() {
+        let c: Case = cases[ci]
+        for fi in 0..c.fields.len() {
+            let f: std.meta.Field = c.fields[fi]
+            if read_flag(f.attrs, "from", false, f.name)? {
+                count = count + 1u64
+                found = .Some(FromSpec { case_idx: ci, field_idx: fi })
+            }
+        }
+    }
+    if count > 1u64 {
+        fail refuse("", "thrombin.Error supports one `from` field per type; mark other causes with `source: true`")
+    }
+    found
+}
+
+priv fn move_param(move name: str, ty: std.meta.Ty) -> std.meta.ParamSig {
+    std.meta.ParamSig {
+        name,
+        ty,
+        convention: std.meta.Convention.Move,
+        attrs: [],
+        refined: .None,
+    }
+}
+
 priv fn impl_member(move name: str, move body: std.meta.Expr) -> std.meta.ImplFn {
     std.meta.ImplFn {
         name,
@@ -913,6 +948,38 @@ priv fn build_error_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.
         self_type: target_ty,
         fns: diag_fns,
     })
+
+    // `T.from`: converts the sole `@from` cause into its variant, or is the reflexive identity.
+    let from_spec: Option<FromSpec> = find_from(cases)?
+    if from_spec is .Some(fs) {
+        let fc: Case = cases[fs.case_idx].clone()
+        let ff: std.meta.Field = fc.fields[fs.field_idx].clone()
+        if fc.fields.len() != 1u64 || fc.positional {
+            fail refuse(fc.name, "`from: true` requires a variant or struct whose only field is the cause; use `source: true` otherwise")
+        }
+        let cause_expr: std.meta.Expr = std.meta.param(mut b, 0)
+        let field_init: Vec<std.meta.FieldInit> = [
+            std.meta.FieldInit { name: ff.name, value: cause_expr },
+        ]
+        let init_expr: std.meta.Expr = if is_enum {
+            std.meta.push_expr(mut b, .EnumInit {
+                ty: s.target,
+                type_args: [],
+                variant: fc.name,
+                fields: field_init,
+            })
+        } else {
+            std.meta.push_expr(mut b, .StructInit {
+                ty: s.target,
+                type_args: [],
+                fields: field_init,
+            })
+        }
+        items.push(meta_fn(owner.concat(".from"), [move_param("cause", ff.ty)], target_ty, init_expr))
+    } else {
+        let identity: std.meta.Expr = std.meta.param(mut b, 0)
+        items.push(meta_fn(owner.concat(".from"), [move_param("x", target_ty)], target_ty, identity))
+    }
 
     // Direct free-function methods.
     let x_param: Vec<std.meta.ParamSig> = [read_param("x", target_ty)]

@@ -26,7 +26,7 @@ pub fn Report.log_fields(r: Report) -> Vec<std.log.Field> {
         Severity.Critical => out.push(.Str("severity", "critical")),
     }
     out.push(.Str("kind", r.kind))
-    out.push(.Uint("causes", r.causes.len()))
+    out.push(.Uint("causes", Report.causes(r).len()))
     out.push(.Uint("context", r.frames.len()))
     out.push(.Str("error", r.message))
     out

@@ -222,12 +222,14 @@ pub fn T.url(x: T) -> str
 pub fn T.retry(x: T) -> thrombin.RetryHint
 pub fn T.http_status(x: T) -> u16
 pub fn T.causes(x: T) -> Vec<str>
+pub fn T.from(cause_or_self) -> T
 ```
 
-Blood 0.0.25's `@deriver(outputs)` only accepts statically named outputs (`{T}` / `{op}`), so
-per-field `from_<field>` constructors cannot be emitted. `@thrombin.Error(from: true)` is accepted
-and behaves as `@source`; callers construct the variant directly (`Invalid { key, reason }`) or go
-through `Report.from(reason)`. This is a documented v0.1 gap, not an API promise.
+`T.from` is generated on every derived type. When the type declares a single `@from` field on a
+single-field variant or struct, `T.from(cause: CauseType)` constructs that variant/struct (and the
+field also counts as `@source`). Otherwise `T.from(x: T)` is the reflexive identity conversion.
+A type with more than one `@from` field, or `@from` on a multi-field variant/struct, is a compile-time
+refusal: use `source: true` for multi-field causes and construct the variant directly.
 
 `Show.show(x, mut s)` appends the rendered template to `s`; it never allocates a temporary message.
 `message(x)` is `std.text.show(x)` and is the same text.
@@ -277,6 +279,7 @@ pub fn Report.exit_code(r: Report) -> u8
 
 - `from` requires `std.Json` and captures the JSON payload for `take::<T>()`; `from_meta` captures
   everything except the payload (downcast returns `.None`), so non-Json errors can still be reported.
+  Metadata and message are materialised at erasure; Blood has no `dyn` to defer a generic format call.
 - `ctx` records a frame with an unknown site (`Site.here()`); `ctx_at` records an explicit `Site`.
   `from_frame(msg, site)` builds a report whose message is context-only (used by adapters).
 - `with` attaches to the outermost frame (or creates a top-level frame-less attachment when no context
@@ -561,7 +564,8 @@ named arguments (bare `@error` is not accepted by the compiler). Type-level keys
 `help`, `url`, `severity`, `retryable`, `backoff_ms`, `max_attempts`, `http`. They set the defaults
 for all variants of an enum and the message for a struct. Variant/field keys override: `error`,
 `code`, `help`, `url`, `severity`, `http`, `retryable`, `backoff_ms`, `max_attempts`, `transparent`;
-a field key `source` marks the cause field (`from` is accepted as an alias).
+a field key `source` marks the cause field; `from` marks it as a cause *and* requests the typed
+`T.from(cause)` constructor for that single-field variant/struct (one `@from` per type).
 
 At most one `@source` field per struct/variant (`Refused` otherwise).
 
