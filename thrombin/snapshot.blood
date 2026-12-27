@@ -17,6 +17,7 @@ pub struct Snapshot {
     pub notes: Vec<str>,
     pub payload: str,
     pub site: Site,
+    pub backtrace: Vec<str>,
 }
 
 pub fn Report.snapshot(r: Report) -> Snapshot {
@@ -35,6 +36,7 @@ pub fn Report.snapshot(r: Report) -> Snapshot {
         notes: Report.notes(r),
         payload: Report.payload(r),
         site: Report.site(r),
+        backtrace: Report.frames(r),
     }
 }
 
@@ -213,6 +215,10 @@ pub fn Snapshot.json(s: Snapshot) -> str {
     std.text.push(mut out, ",\"attachments\":")
     let top: Vec<Attachment> = snapshot_top_attachments(s)
     push_attachments_json(mut out, top)
+    if s.backtrace.len() > 0u64 {
+        std.text.push(mut out, ",\"backtrace\":")
+        push_json_str_array(mut out, s.backtrace)
+    }
     std.text.push(mut out, ",\"payload\":")
     if s.payload.is_empty() {
         std.text.push(mut out, "{}")

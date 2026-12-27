@@ -64,6 +64,7 @@ pub fn render_with<T: thrombin.Diagnostic + std.Show>(e: T, h: Handler, o: Rende
         notes: [],
         payload: "",
         site: Site.here(),
+        backtrace: [],
     }
     render_snapshot(s, h, o)
 }
@@ -89,12 +90,111 @@ pub fn Group.render_with(g: Group, h: Handler, o: RenderOptions) -> str {
     }
 }
 
+priv fn leading_spaces(line: str) -> u64 {
+    let n: u64 = line.len()
+    let i: u64 = 0u64
+    while i < n {
+        if std.text.byte(line, i) == 32u8 {
+            i = i + 1u64
+        } else {
+            break
+        }
+    }
+    i
+}
+
+priv fn wrap_one_line(line: str, w: u64) -> str {
+    if w == 0u64 || line.len() <= w {
+        return line.clone()
+    }
+    let ind: u64 = leading_spaces(line)
+    let prefix: str = "${line[0..ind]}  "
+    let out: str = ""
+    let n: u64 = line.len()
+    let start: u64 = 0u64
+    let first: bool = true
+    while start < n {
+        if !first {
+            std.text.push(mut out, "\n")
+            std.text.push(mut out, prefix)
+        }
+        let avail: u64 = if first {
+            w
+        } else if w > prefix.len() {
+            w - prefix.len()
+        } else {
+            1u64
+        }
+        let limit: u64 = if start + avail > n { n } else { start + avail }
+        let cut: u64 = if limit >= n {
+            n
+        } else {
+            let found_cut: u64 = 0u64
+            let found: bool = false
+            let i: u64 = limit
+            while i > start {
+                if std.text.byte(line, i - 1u64) == 32u8 {
+                    found_cut = i - 1u64
+                    found = true
+                    break
+                }
+                i = i - 1u64
+            }
+            if found && found_cut > start {
+                found_cut
+            } else {
+                line.floor_char_boundary(limit)
+            }
+        }
+        if cut > start {
+            std.text.push(mut out, line[start..cut])
+        }
+        start = cut
+        while start < n {
+            if std.text.byte(line, start) == 32u8 {
+                start = start + 1u64
+            } else {
+                break
+            }
+        }
+        first = false
+        if cut >= n {
+            break
+        }
+    }
+    out
+}
+
+priv fn wrap_if_width(text: str, width: u32) -> str {
+    if width == 0u32 {
+        return text.clone()
+    }
+    let w: u64 = width.to_u64()
+    let out: str = ""
+    let parts: Vec<str> = std.text.split(text, "\n")
+    let first: bool = true
+    for part in parts {
+        if !first {
+            std.text.push(mut out, "\n")
+        }
+        first = false
+        std.text.push(mut out, wrap_one_line(part, w))
+    }
+    out
+}
+
 priv fn render_snapshot(s: Snapshot, h: Handler, o: RenderOptions) -> str {
     match h {
-        Handler.Graphical => render_graphical(s, o),
-        Handler.Compact => render_compact(s, o),
-        Handler.Json => Snapshot.json(s),
-        Handler.Github => render_github(s, o),
+        Handler.Graphical => wrap_if_width(render_graphical(s, o), o.width),
+        Handler.Compact => wrap_if_width(render_compact(s, o), o.width),
+        Handler.Json => {
+            let view: Snapshot = s
+            if !o.backtrace {
+                view.backtrace = []
+            }
+            Snapshot.json(view)
+        },
+        Handler.Github => wrap_if_width(render_github(s, o), o.width),
     }
 }
 
@@ -254,6 +354,17 @@ priv fn render_graphical(s: Snapshot, o: RenderOptions) -> str {
         std.text.push(mut out, n)
     }
     push_causes_lines(mut out, s.causes, o, "  ")
+    if o.backtrace && s.backtrace.len() > 0u64 {
+        std.text.push(mut out, "\n  backtrace:")
+        let bi: u64 = 0u64
+        while bi < s.backtrace.len() {
+            std.text.push(mut out, "\n    #")
+            std.text.push_u64(mut out, bi)
+            std.text.push(mut out, " ")
+            std.text.push(mut out, s.backtrace[bi])
+            bi = bi + 1u64
+        }
+    }
     if s.retry.retryable {
         std.text.push(mut out, "\n  ")
         push_retry_text(mut out, s.retry)
@@ -327,6 +438,13 @@ priv fn render_compact(s: Snapshot, o: RenderOptions) -> str {
         while i < count {
             first = push_prefixed_segment(mut out, first, "cause: ", s.causes[i])
             i = i + 1u64
+        }
+    }
+    if o.backtrace {
+        let fi: u64 = 0u64
+        while fi < s.backtrace.len() {
+            first = push_prefixed_segment(mut out, first, "frame: ", s.backtrace[fi])
+            fi = fi + 1u64
         }
     }
     if s.retry.retryable {
@@ -479,6 +597,17 @@ priv fn render_github(s: Snapshot, o: RenderOptions) -> str {
         std.text.push(mut out, n)
     }
     push_causes_lines(mut out, s.causes, o, "")
+    if o.backtrace && s.backtrace.len() > 0u64 {
+        std.text.push(mut out, "\nbacktrace:")
+        let bi: u64 = 0u64
+        while bi < s.backtrace.len() {
+            std.text.push(mut out, "\n  #")
+            std.text.push_u64(mut out, bi)
+            std.text.push(mut out, " ")
+            std.text.push(mut out, s.backtrace[bi])
+            bi = bi + 1u64
+        }
+    }
     if s.retry.retryable {
         std.text.push(mut out, "\n")
         push_retry_text(mut out, s.retry)

@@ -326,8 +326,10 @@ pub fn RenderOptions.default() -> RenderOptions
 pub fn RenderOptions.plain() -> RenderOptions
 pub fn RenderOptions.with_color(o: RenderOptions, color: bool) -> RenderOptions
 pub fn RenderOptions.with_backtrace(o: RenderOptions, on: bool) -> RenderOptions
-// `width` and `backtrace` are accepted for forward compatibility; v0.1 does not wrap lines and
-// renders backtrace data only through the explicit `integrations/backtrace` helpers.
+// `width > 0` wraps Graphical/Compact/Github lines at that many bytes, continuing at the original
+// indentation plus two spaces (splitting on spaces, never inside a UTF-8 sequence).
+// `backtrace = true` reveals explicit frames (Report.bt / ctx_with markers) in all graphical
+// handlers and in the `backtrace` JSON array; `false` hides them.
 
 pub fn render<T: thrombin.Diagnostic + std.Show>(e: T, h: Handler) -> str
 pub fn render_with<T: thrombin.Diagnostic + std.Show>(e: T, h: Handler, o: RenderOptions) -> str
@@ -364,6 +366,11 @@ error[CFG-001]: config file /etc/app.toml not found
 - ANSI colors (only when `color` is true): error/critical bold red (`ESC[1;31m`), warning bold yellow
   (`ESC[1;33m`), debug/info bold cyan (`ESC[1;36m`), `help:`/`see:` labels cyan (`ESC[36m`), reset
   `ESC[0m`. Plain output is byte-identical to colored output with sequences stripped.
+- Backtrace block (only when `backtrace` is true and explicit frames exist): `  backtrace:` followed
+  by `    #0 frame`, `    #1 frame`, …
+- Wrapping (only when `width > 0`): long lines split at the last space before the limit, or at a
+  UTF-8 boundary when no space fits; continuation lines reuse the original leading indent plus two
+  spaces. Applies to Graphical, Compact and Github; JSON is never wrapped.
 - Colors only wrap the severity word and the `help:`/`see:` labels when `color` is true. Plain output
   is identical to colored output with ANSI sequences stripped.
 
@@ -421,6 +428,7 @@ pub struct Snapshot {
     pub notes: Vec<str>,
     pub payload: str,
     pub site: Site,
+    pub backtrace: Vec<str>,
 }
 
 pub fn Report.snapshot(r: Report) -> Snapshot
@@ -429,7 +437,8 @@ pub fn Snapshot.json(s: Snapshot) -> str
 
 `Snapshot` is the neutral interchange model: `biopsy` (or any other renderer) consumes it and never
 links against `Report` internals. `Snapshot.json(s)` emits `{"error":{...}}` with the same shape and
-key order as the `Json` handler.
+key order as the `Json` handler, plus `"backtrace":[...]` before `"payload"` when explicit frames
+exist (the `Json` handler emits it only when `RenderOptions.backtrace` is true).
 
 ```blood
 @derive(Eq, Show)

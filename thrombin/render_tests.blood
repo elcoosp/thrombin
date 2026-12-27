@@ -318,3 +318,77 @@ test "gate G3: rendering is a deterministic function of the value and options" {
     let o: RenderOptions = RenderOptions.with_color(RenderOptions.plain(), true)
     assert Report.render_with(r, Handler.Graphical, o) == Report.render_with(r, Handler.Graphical, o)
 }
+
+@derive(Copy, thrombin.Error, std.Json)
+pub enum WrapErr {
+    @thrombin.Error(error: "this is a very long error message that needs wrapping at width", help: "this help line is also quite long and wraps")
+    Long,
+}
+
+priv fn bt_report() -> Report {
+    let r: Report = Report.from<UnitErr>(UnitErr.Boom)
+    r = Report.bt(move r, "frame one")
+    r = Report.bt(move r, "frame two")
+    r
+}
+
+test "gate G3: width wraps long graphical lines without exceeding the limit" {
+    let o: RenderOptions = RenderOptions { width: 24u32, ..RenderOptions.default() }
+    let got: str = render_with<WrapErr>(WrapErr.Long, Handler.Graphical, o)
+    assert got.contains("\n  ")
+    let lines: Vec<str> = std.text.split(got, "\n")
+    let worst: u64 = 0u64
+    for line in lines {
+        if line.len() > worst {
+            worst = line.len()
+        }
+    }
+    assert worst <= 24u64
+    assert got.len() > render_with<WrapErr>(WrapErr.Long, Handler.Compact, o).len()
+}
+
+test "gate G3: width zero leaves the rendered output unchanged" {
+    let o: RenderOptions = RenderOptions.default()
+    assert render_with<WrapErr>(WrapErr.Long, Handler.Graphical, o) == render<WrapErr>(WrapErr.Long, Handler.Graphical)
+}
+
+test "gate G3: backtrace frames are hidden unless the backtrace option is on" {
+    let r: Report = bt_report()
+    assert Report.render(r, Handler.Graphical) == "error[UNIT-1]: unit failure"
+}
+
+test "gate G3: graphical shows explicit backtrace frames when enabled" {
+    let o: RenderOptions = RenderOptions.with_backtrace(RenderOptions.default(), true)
+    let r: Report = bt_report()
+    assert Report.render_with(r, Handler.Graphical, o) == "error[UNIT-1]: unit failure\n  backtrace:\n    #0 frame one\n    #1 frame two"
+}
+
+test "gate G3: compact shows explicit backtrace segments when enabled" {
+    let o: RenderOptions = RenderOptions.with_backtrace(RenderOptions.default(), true)
+    let r: Report = bt_report()
+    assert Report.render_with(r, Handler.Compact, o) == "UNIT-1 error: unit failure | frame: frame one | frame: frame two"
+}
+
+test "gate G3: github shows explicit backtrace frames when enabled" {
+    let o: RenderOptions = RenderOptions.with_backtrace(RenderOptions.default(), true)
+    let r: Report = bt_report()
+    assert Report.render_with(r, Handler.Github, o) == "::error title=UNIT-1::unit failure\nbacktrace:\n  #0 frame one\n  #1 frame two"
+}
+
+test "gate G3: json includes backtrace frames only when enabled" {
+    let off: RenderOptions = RenderOptions.default()
+    let on: RenderOptions = RenderOptions.with_backtrace(RenderOptions.default(), true)
+    let r1: Report = bt_report()
+    let plain: str = Report.render_with(r1, Handler.Json, off)
+    assert !plain.contains("backtrace")
+    let r2: Report = bt_report()
+    let with_bt: str = Report.render_with(r2, Handler.Json, on)
+    assert with_bt.contains("\"backtrace\":[\"frame one\",\"frame two\"]")
+}
+
+test "gate G3: snapshot json carries explicit backtrace frames when present" {
+    let r: Report = bt_report()
+    let s: Snapshot = Report.snapshot(r)
+    assert s.backtrace.len() == 2u64
+    assert Snapshot.json(s).contains("\"backtrace\":[\"frame one\",\"frame two\"]")
+}

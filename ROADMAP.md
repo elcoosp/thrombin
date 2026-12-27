@@ -161,4 +161,6 @@ Known v0.1 gaps (honest, documented):
 - `Report` materialises metadata and JSON payload at the erasure boundary (no `dyn` in Blood).
 - Site capture is explicit via `Report.ctx_at(Site.at(...), ...)`; `.ctx` leaves the site unknown.
 - Backtrace support is explicit frames (`Report.bt`) + opt-in capture markers, not a symbolicated stack.
-- `RenderOptions.width` and `.backtrace` are accepted but not used by the v0.1 renderers.
+- Site capture remains explicit (`Report.ctx_at`); Blood 0.0.25 still has no public `std.Site`/`@caller` surface.
+- `RenderOptions.width` wraps Graphical/Compact/Github lines at the given byte width; `.backtrace`
+  reveals explicit `Report.bt`/`ctx_with` frames in all handlers and in JSON (`backtrace` array).

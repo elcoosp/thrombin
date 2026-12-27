@@ -69,3 +69,12 @@ blood test bench --release --show-output
   erasure boundary materializes metadata and the JSON payload once.
 - Timings vary by roughly ±10% run to run. The bench tests assert correctness and nonzero output,
   never timing thresholds.
+
+## Known gaps (v0.1)
+
+- No generated `from_<field>()` constructors: Blood 0.0.25 deriver outputs are statically named, so
+  `@thrombin.Error(from: true)` behaves like `source: true`. Construct the variant directly.
+- `Report` materialises metadata and the JSON payload at the erasure boundary (Blood has no `dyn`).
+- Call sites record an explicit site with `Report.ctx_at(Site.at(file, line, col), msg)`; `.ctx`
+  leaves it unknown until Blood exposes a caller-location API.
+- Backtraces are explicit frames (`Report.bt` / `Capture` markers), not symbolicated stacks.
