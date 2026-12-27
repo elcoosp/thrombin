@@ -1,0 +1,228 @@
+namespace thrombin
+
+/// Enum exercising named templates, positional templates, literal braces, metadata and fallbacks.
+@derive(thrombin.Error, std.Json)
+pub enum ConfigError {
+    @thrombin.Error(error: "missing key `{key}` in section `{section}`", code: "CFG-001", help: "add the key to the config file", url: "https://example.test/config", severity: "warning", http: 400)
+    Missing { key: str, section: str },
+
+    @thrombin.Error(error: "bad value {0} at line {1}", code: "CFG-002")
+    BadNumber(str, u64),
+
+    @thrombin.Error(error: "literal {{braces}} for {name}")
+    Braces { name: str },
+
+    TupleFallback(str, u64),
+    Fallback { name: str, count: u64 },
+    UnitFallback,
+}
+
+/// A plain struct uses the generated `TypeName { field: value }` fallback.
+@derive(thrombin.Error, std.Json)
+pub struct PlainStruct {
+    pub path: str,
+    pub count: u32,
+}
+
+/// Struct metadata can be attached to a field instead of the type header.
+@derive(thrombin.Error, std.Json)
+pub struct FieldMetaStruct {
+    @thrombin.Error(error: "cannot open {path}")
+    pub path: str,
+}
+
+/// Header metadata applies to every variant until overridden.
+@derive(thrombin.Error, std.Json)
+@thrombin.Error(error: "retryable failure {code}", code: "NET-001", help: "try again", url: "https://example.test/retry", severity: "critical", retryable: true, backoff_ms: 250, max_attempts: 4, http: 503)
+pub struct NetError {
+    pub code: str,
+}
+
+/// Variant overrides layered over header metadata.
+@derive(thrombin.Error, std.Json)
+@thrombin.Error(code: "GEN-1", severity: "error", http: 500)
+pub enum MixedMeta {
+    @thrombin.Error(error: "info {0}", code: "MIX-2", severity: "info", http: 418)
+    Mild(str),
+    Plain,
+}
+
+/// Retry hints on individual variants.
+@derive(Copy, thrombin.Error, std.Json)
+pub enum RetryVariants {
+    @thrombin.Error(error: "retry after {0}ms", retryable: true, backoff_ms: 50, max_attempts: 2)
+    Busy(u64),
+    Idle,
+}
+
+@derive(Copy, thrombin.Error, std.Json)
+pub enum RootError {
+    @thrombin.Error(error: "root failure", code: "ROOT-1")
+    Boom,
+}
+
+@derive(Copy, thrombin.Error, std.Json)
+pub enum MidError {
+    @thrombin.Error(error: "mid failed: {cause}")
+    Wrapped {
+        @thrombin.Error(source: true)
+        pub cause: RootError,
+    },
+}
+
+@derive(Copy, thrombin.Error, std.Json)
+pub enum OuterError {
+    @thrombin.Error(error: "outer failed")
+    Outer {
+        @thrombin.Error(source: true)
+        pub cause: MidError,
+    },
+}
+
+@derive(Copy, thrombin.Error, std.Json)
+pub struct StructCause {
+    @thrombin.Error(source: true)
+    pub cause: RootError,
+}
+
+@derive(Copy, thrombin.Error, std.Json)
+pub enum TransparentError {
+    @thrombin.Error(transparent: true, code: "PASS", http: 409)
+    Pass {
+        @thrombin.Error(source: true)
+        pub cause: RootError,
+    },
+}
+
+@derive(Copy, thrombin.Error, std.Json)
+pub enum UnitError {
+    @thrombin.Error(error: "unit failure", code: "UNIT-1")
+    Boom,
+}
+
+@derive(Copy, thrombin.Error, std.Json)
+pub struct NumericError {
+    pub code: u64,
+}
+
+@budget(max_heap_allocs: 0)
+priv fn make_unit_error() -> UnitError {
+    UnitError.Boom
+}
+
+@budget(max_heap_allocs: 0)
+priv fn make_numeric_error() -> NumericError {
+    NumericError { code: 42u64 }
+}
+
+test "gate G1: Show renders templates, positionals, literal braces and fallbacks" {
+    let e = ConfigError.Missing { key: "host", section: "db" }
+    assert ConfigError.message(e) == "missing key `host` in section `db`"
+    assert std.text.show(e) == "missing key `host` in section `db`"
+    assert "${e}" == "missing key `host` in section `db`"
+    let b = ConfigError.BadNumber("x", 12u64)
+    assert ConfigError.message(b) == "bad value x at line 12"
+    let braces = ConfigError.Braces { name: "n" }
+    assert ConfigError.message(braces) == "literal {braces} for n"
+    let tf = ConfigError.TupleFallback("a", 7u64)
+    assert ConfigError.message(tf) == "ConfigError.TupleFallback(a, 7)"
+    let f = ConfigError.Fallback { name: "n", count: 2u64 }
+    assert ConfigError.message(f) == "ConfigError.Fallback { name: n, count: 2 }"
+    assert ConfigError.message(ConfigError.UnitFallback) == "ConfigError.UnitFallback"
+    let p = PlainStruct { path: "/tmp", count: 3u32 }
+    assert ConfigError.message(f) == "ConfigError.Fallback { name: n, count: 2 }"
+    assert PlainStruct.message(p) == "PlainStruct { path: /tmp, count: 3 }"
+    let fm = FieldMetaStruct { path: "/x" }
+    assert FieldMetaStruct.message(fm) == "cannot open /x"
+}
+
+test "gate G1: metadata accessors follow header and variant overrides" {
+    let e = ConfigError.Missing { key: "host", section: "db" }
+    assert ConfigError.code(e) == "CFG-001"
+    assert ConfigError.help(e) == "add the key to the config file"
+    assert ConfigError.url(e) == "https://example.test/config"
+    assert ConfigError.severity(e) == Severity.Warning
+    assert ConfigError.http_status(e) == 400u16
+    assert ConfigError.retry(e) == RetryHint.none()
+    let b = ConfigError.BadNumber("x", 12u64)
+    assert ConfigError.code(b) == "CFG-002"
+    assert ConfigError.help(b) == ""
+    assert ConfigError.url(b) == ""
+    assert ConfigError.severity(b) == Severity.Error
+    assert ConfigError.http_status(b) == 500u16
+    let net = NetError { code: "E1" }
+    assert NetError.message(net) == "retryable failure E1"
+    assert NetError.code(net) == "NET-001"
+    assert NetError.help(net) == "try again"
+    assert NetError.url(net) == "https://example.test/retry"
+    assert NetError.severity(net) == Severity.Critical
+    assert NetError.http_status(net) == 503u16
+    assert NetError.retry(net) == RetryHint { retryable: true, backoff_ms: 250u64, max_attempts: 4u32 }
+    let mild = MixedMeta.Mild("x")
+    assert MixedMeta.message(mild) == "info x"
+    assert MixedMeta.code(mild) == "MIX-2"
+    assert MixedMeta.severity(mild) == Severity.Info
+    assert MixedMeta.http_status(mild) == 418u16
+    let plain = MixedMeta.Plain
+    assert MixedMeta.message(plain) == "MixedMeta.Plain"
+    assert MixedMeta.code(plain) == "GEN-1"
+    assert MixedMeta.severity(plain) == Severity.Error
+    assert MixedMeta.http_status(plain) == 500u16
+    let busy = RetryVariants.Busy(25u64)
+    assert RetryVariants.message(busy) == "retry after 25ms"
+    assert RetryVariants.retry(busy) == RetryHint { retryable: true, backoff_ms: 50u64, max_attempts: 2u32 }
+    assert RetryVariants.retry(RetryVariants.Idle) == RetryHint.none()
+    assert RetryVariants.severity(RetryVariants.Idle) == Severity.Error
+    assert RetryVariants.http_status(RetryVariants.Idle) == 500u16
+}
+
+test "gate G1: causes flatten source chains and transparent messages" {
+    assert RootError.causes(RootError.Boom).len() == 0u64
+    let mid = MidError.Wrapped { cause: RootError.Boom }
+    assert MidError.message(mid) == "mid failed: root failure"
+    let mc = MidError.causes(mid)
+    assert mc.len() == 1u64
+    assert mc[0] == "root failure"
+    let outer = OuterError.Outer { cause: MidError.Wrapped { cause: RootError.Boom } }
+    assert OuterError.message(outer) == "outer failed"
+    let oc = OuterError.causes(outer)
+    assert oc.len() == 2u64
+    assert oc[0] == "mid failed: root failure"
+    assert oc[1] == "root failure"
+    let sc = StructCause { cause: RootError.Boom }
+    assert StructCause.message(sc) == "StructCause { cause: root failure }"
+    let scc = StructCause.causes(sc)
+    assert scc.len() == 1u64
+    assert scc[0] == "root failure"
+    let tr = TransparentError.Pass { cause: RootError.Boom }
+    assert TransparentError.message(tr) == "root failure"
+    assert std.text.show(tr) == "root failure"
+    assert TransparentError.code(tr) == "PASS"
+    assert TransparentError.http_status(tr) == 409u16
+    let tc = TransparentError.causes(tr)
+    assert tc.len() == 1u64
+    assert tc[0] == "root failure"
+}
+
+test "gate G1: derived errors construct with zero heap allocations" {
+    let u = make_unit_error()
+    assert UnitError.code(u) == "UNIT-1"
+    assert UnitError.message(u) == "unit failure"
+    let n = make_numeric_error()
+    assert NumericError.message(n) == "NumericError { code: 42 }"
+    assert NumericError.type_name() == "NumericError"
+}
+
+test "gate G1: template and attribute refusals are reported as reasons" {
+    assert template_problem("ok {a}", ["a"]) is .None
+    assert template_problem("{missing}", ["a"]) is .Some { .. }
+    assert template_problem("{2}", ["a"]) is .Some { .. }
+    assert template_problem("open {a", ["a"]) is .Some { .. }
+    assert template_problem("close }", ["a"]) is .Some { .. }
+    assert template_problem("empty {}", ["a"]) is .Some { .. }
+    assert severity_problem("warning") is .None
+    assert severity_problem("loud") is .Some { .. }
+    assert http_problem(404) is .None
+    assert http_problem(99) is .Some { .. }
+    assert http_problem(600) is .Some { .. }
+}

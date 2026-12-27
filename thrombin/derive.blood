@@ -1,9 +1,946 @@
 /// `@derive(thrombin.Error)` — compile-time deriver. Owned by lane A.
 namespace thrombin
 
+priv fn refuse(field: str, reason: str) -> std.meta.Refused {
+    std.meta.Refused { field: field.clone(), reason: reason.clone() }
+}
+
+priv fn read_str(
+    attrs: Vec<std.meta.AttrArg>,
+    key: str,
+    fallback: str,
+    where: str,
+) -> str fails { std.meta.Refused } {
+    try {
+        std.meta.attr_str(attrs, key, fallback)?
+    } catch {
+        std.meta.Refused { field, reason } => fail refuse(
+            if field.is_empty() { where.clone() } else { field },
+            reason,
+        ),
+    }
+}
+
+priv fn read_int(
+    attrs: Vec<std.meta.AttrArg>,
+    key: str,
+    fallback: i64,
+    where: str,
+) -> i64 fails { std.meta.Refused } {
+    try {
+        std.meta.attr_int(attrs, key, fallback)?
+    } catch {
+        std.meta.Refused { field, reason } => fail refuse(
+            if field.is_empty() { where.clone() } else { field },
+            reason,
+        ),
+    }
+}
+
+priv fn has_key(
+    attrs: Vec<std.meta.AttrArg>,
+    key: str,
+    where: str,
+) -> bool fails { std.meta.Refused } {
+    try {
+        std.meta.has_attr(attrs, key)?
+    } catch {
+        std.meta.Refused { field, reason } => fail refuse(
+            if field.is_empty() { where.clone() } else { field },
+            reason,
+        ),
+    }
+}
+
+/// Liberal flag reader: accepts a bare flag, a bool, an integer (0 = false), or "true"/"false".
+priv fn read_flag(
+    attrs: Vec<std.meta.AttrArg>,
+    key: str,
+    fallback: bool,
+    where: str,
+) -> bool fails { std.meta.Refused } {
+    let out: bool = fallback
+    let seen: bool = false
+    for a in attrs {
+        if a.key == key {
+            if seen {
+                fail refuse(where, "duplicate attribute `@".concat(key).concat("`"))
+            }
+            seen = true
+            match a.value {
+                .Bool { value } => { out = value },
+                .Int { value } => { out = value != 0 },
+                .Str { value } => {
+                    if value == "true" || value == "1" {
+                        out = true
+                    } else if value == "false" || value == "0" {
+                        out = false
+                    } else {
+                        fail refuse(
+                            where,
+                            "`@".concat(key).concat("` expects true or false, got \"").concat(value).concat("\""),
+                        )
+                    }
+                },
+                _ => fail refuse(where, "`@".concat(key).concat("` expects a boolean flag")),
+            }
+        }
+    }
+    out
+}
+
+priv struct Meta {
+    priv error: str,
+    priv has_error: bool,
+    priv code: str,
+    priv help: str,
+    priv url: str,
+    priv severity: str,
+    priv retryable: bool,
+    priv backoff_ms: i64,
+    priv max_attempts: i64,
+    priv http: i64,
+    priv transparent: bool,
+}
+
+priv enum Seg {
+    Text { text: str },
+    Field { index: u64 },
+}
+
+priv struct Case {
+    priv name: str,
+    priv fields: Vec<std.meta.Field>,
+    priv positional: bool,
+    priv meta: Meta,
+    priv segs: Vec<Seg>,
+    priv sources: Vec<u64>,
+    priv transparent_source: Option<u64>,
+    priv is_struct: bool,
+}
+
+priv fn base_meta() -> Meta {
+    Meta {
+        error: "",
+        has_error: false,
+        code: "",
+        help: "",
+        url: "",
+        severity: "error",
+        retryable: false,
+        backoff_ms: 0,
+        max_attempts: 1,
+        http: 500,
+        transparent: false,
+    }
+}
+
+/// The refusal for a malformed `@severity` value, or `.None` when it names one of the five levels.
+pub fn severity_problem(raw: str) -> Option<str> {
+    if raw == "debug" || raw == "info" || raw == "warning" || raw == "error" || raw == "critical" {
+        .None
+    } else {
+        .Some("unknown severity `".concat(raw).concat("`; expected debug, info, warning, error, or critical"))
+    }
+}
+
+/// The refusal for a malformed `@http` value, or `.None` for a valid HTTP status.
+pub fn http_problem(value: i64) -> Option<str> {
+    if value < 100 || value > 599 {
+        .Some("`@http` expects an HTTP status in 100..599, got ${value}")
+    } else {
+        .None
+    }
+}
+
+priv fn validate_meta(m: Meta, where: str) -> () fails { std.meta.Refused } {
+    match severity_problem(m.severity) {
+        .Some(reason) => fail refuse(where, reason),
+        .None => {},
+    }
+    match http_problem(m.http) {
+        .Some(reason) => fail refuse(where, reason),
+        .None => {},
+    }
+    if m.backoff_ms < 0 {
+        fail refuse(where, "`@backoff_ms` must be zero or greater")
+    }
+    if m.max_attempts < 1 {
+        fail refuse(where, "`@max_attempts` must be at least 1")
+    }
+    if m.max_attempts > 4294967295 {
+        fail refuse(where, "`@max_attempts` is too large for u32")
+    }
+}
+
+priv fn read_meta(
+    attrs: Vec<std.meta.AttrArg>,
+    base: Meta,
+    where: str,
+) -> Meta fails { std.meta.Refused } {
+    let has_err: bool = has_key(attrs, "error", where)?
+    let m = Meta {
+        error: if has_err { read_str(attrs, "error", "", where)? } else { base.error.clone() },
+        has_error: has_err || base.has_error,
+        code: read_str(attrs, "code", base.code, where)?,
+        help: read_str(attrs, "help", base.help, where)?,
+        url: read_str(attrs, "url", base.url, where)?,
+        severity: read_str(attrs, "severity", base.severity, where)?,
+        retryable: read_flag(attrs, "retryable", base.retryable, where)?,
+        backoff_ms: read_int(attrs, "backoff_ms", base.backoff_ms, where)?,
+        max_attempts: read_int(attrs, "max_attempts", base.max_attempts, where)?,
+        http: read_int(attrs, "http", base.http, where)?,
+        transparent: if has_key(attrs, "transparent", where)? {
+            read_flag(attrs, "transparent", true, where)?
+        } else {
+            base.transparent
+        },
+    }
+    validate_meta(m, where)?
+    m
+}
+
+priv fn field_index(fields: Vec<std.meta.Field>, name: str) -> Option<u64> {
+    for i in 0..fields.len() {
+        if fields[i].name == name {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+priv fn name_index(names: Vec<str>, name: str) -> Option<u64> {
+    for i in 0..names.len() {
+        if names[i] == name {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+priv fn all_digits(s: str) -> bool {
+    if s.is_empty() {
+        return false
+    }
+    for i in 0..s.len() {
+        let b: u8 = std.text.byte(s, i)
+        if b < 48u8 || b > 57u8 {
+            return false
+        }
+    }
+    true
+}
+
+priv fn field_names(fields: Vec<str>) -> str {
+    let out: str = ""
+    for i in 0..fields.len() {
+        if i > 0u64 {
+            out.push(", ")
+        }
+        out.push(fields[i].clone())
+    }
+    out
+}
+
+/// The refusal for a malformed template, or `.None` when it parses cleanly. Exposed so tests can
+/// prove compile-time refusals without a failing build.
+pub fn template_problem(tpl: str, field_names_in: Vec<str>) -> Option<str> {
+    try {
+        let _ = parse_segments(tpl, field_names_in, "")?
+        .None
+    } catch {
+        std.meta.Refused { field, reason } => .Some(reason),
+    }
+}
+
+priv fn parse_template(
+    tpl: str,
+    fields: Vec<std.meta.Field>,
+    where: str,
+) -> Vec<Seg> fails { std.meta.Refused } {
+    let names: Vec<str> = []
+    for i in 0..fields.len() {
+        names.push(fields[i].name.clone())
+    }
+    parse_segments(tpl, names, where)?
+}
+
+priv fn parse_segments(
+    tpl: str,
+    fields: Vec<str>,
+    where: str,
+) -> Vec<Seg> fails { std.meta.Refused } {
+    let segs: Vec<Seg> = []
+    let lit: str = ""
+    let n: u64 = tpl.len()
+    let i: u64 = 0
+    while i < n {
+        let b: u8 = std.text.byte(tpl, i)
+        if b == 123u8 {
+            if i + 1u64 < n && std.text.byte(tpl, i + 1u64) == 123u8 {
+                lit.push("{")
+                i = i + 2u64
+            } else {
+                if !lit.is_empty() {
+                    segs.push(Seg.Text { text: lit })
+                    lit = ""
+                }
+                let j: u64 = i + 1u64
+                let found: bool = false
+                while j < n {
+                    let c: u8 = std.text.byte(tpl, j)
+                    if c == 125u8 {
+                        found = true
+                        break
+                    }
+                    if c == 123u8 {
+                        fail refuse(
+                            where,
+                            "unmatched `{` in error template; escape a literal brace as `{{` or `}}`",
+                        )
+                    }
+                    j = j + 1u64
+                }
+                if !found {
+                    fail refuse(
+                        where,
+                        "unmatched `{` in error template; escape a literal brace as `{{` or `}}`",
+                    )
+                }
+                let name: str = tpl[i + 1u64..j]
+                if name.is_empty() {
+                    fail refuse(where, "empty `{}` placeholder in error template; name a field or a positional index")
+                }
+                match name_index(fields, name) {
+                    .Some(idx) => segs.push(Seg.Field { index: idx }),
+                    .None => {
+                        if all_digits(name) {
+                            fail refuse(
+                                where,
+                                "positional placeholder `{${name}}` is out of range; the value has ${fields.len()} field(s)",
+                            )
+                        }
+                        fail refuse(
+                            where,
+                            "unknown field `".concat(name).concat("` in error template; available fields: ").concat(
+                                field_names(fields),
+                            ),
+                        )
+                    },
+                }
+                i = j + 1u64
+            }
+        } else if b == 125u8 {
+            if i + 1u64 < n && std.text.byte(tpl, i + 1u64) == 125u8 {
+                lit.push("}")
+                i = i + 2u64
+            } else {
+                fail refuse(
+                    where,
+                    "unmatched `}` in error template; escape a literal brace as `{{` or `}}`",
+                )
+            }
+        } else {
+            lit.push(tpl[i..i + 1u64])
+            i = i + 1u64
+        }
+    }
+    if !lit.is_empty() {
+        segs.push(Seg.Text { text: lit })
+    }
+    segs
+}
+
+priv fn fallback_segs(
+    owner: str,
+    case_name: str,
+    fields: Vec<std.meta.Field>,
+    positional: bool,
+    is_struct: bool,
+) -> Vec<Seg> {
+    let segs: Vec<Seg> = []
+    let head: str = if is_struct {
+        owner.clone()
+    } else {
+        owner.concat(".").concat(case_name)
+    }
+    if fields.len() == 0u64 {
+        segs.push(Seg.Text { text: head })
+        return segs
+    }
+    if positional && !is_struct {
+        segs.push(Seg.Text { text: head.concat("(") })
+        for i in 0..fields.len() {
+            if i > 0u64 {
+                segs.push(Seg.Text { text: ", " })
+            }
+            segs.push(Seg.Field { index: i })
+        }
+        segs.push(Seg.Text { text: ")" })
+        return segs
+    }
+    segs.push(Seg.Text { text: head.concat(" { ") })
+    for i in 0..fields.len() {
+        if i > 0u64 {
+            segs.push(Seg.Text { text: ", " })
+        }
+        segs.push(Seg.Text { text: fields[i].name.concat(": ") })
+        segs.push(Seg.Field { index: i })
+    }
+    segs.push(Seg.Text { text: " }" })
+    segs
+}
+
+priv fn make_case(
+    owner: str,
+    case_name: str,
+    fields: Vec<std.meta.Field>,
+    positional: bool,
+    m: Meta,
+    is_struct: bool,
+) -> Case fails { std.meta.Refused } {
+    let sources: Vec<u64> = []
+    for i in 0..fields.len() {
+        let f: std.meta.Field = fields[i]
+        let src: bool = read_flag(f.attrs, "source", false, f.name)?
+        let from: bool = read_flag(f.attrs, "from", false, f.name)?
+        if src || from {
+            sources.push(i)
+        }
+    }
+    let transparent_source: Option<u64> = Option.None
+    if m.transparent {
+        if sources.len() == 0u64 {
+            fail refuse(case_name, "`@transparent` requires a `@source` field to delegate the message to")
+        }
+        transparent_source = Option.Some(sources[0])
+    }
+    let segs: Vec<Seg> = []
+    if !m.transparent {
+        if m.has_error {
+            if m.error.is_empty() {
+                fail refuse(case_name, "`@error` template must not be empty; omit `@error` to use the fallback message")
+            }
+            segs = parse_template(m.error, fields, case_name)?
+        } else {
+            segs = fallback_segs(owner, case_name, fields, positional, is_struct)
+        }
+    }
+    Case {
+        name: case_name.clone(),
+        fields: fields.clone(),
+        positional,
+        meta: m.clone(),
+        segs,
+        sources,
+        transparent_source,
+        is_struct,
+    }
+}
+
+priv fn severity_variant(raw: str) -> str {
+    if raw == "debug" {
+        "Debug"
+    } else if raw == "info" {
+        "Info"
+    } else if raw == "warning" {
+        "Warning"
+    } else if raw == "critical" {
+        "Critical"
+    } else {
+        "Error"
+    }
+}
+
+priv fn push_ty_like(
+    mut b: std.meta.Builder,
+    def: std.meta.Def,
+    args: Vec<std.meta.Ty>,
+) -> std.meta.Ty {
+    std.meta.push_ty(mut b, .Named { def, args: args.clone() })
+}
+
+priv fn show_call(
+    mut b: std.meta.Builder,
+    show_def: std.meta.Def,
+    value: std.meta.Expr,
+    s_expr: std.meta.Expr,
+) -> std.meta.Expr {
+    let args: Vec<std.meta.CallArg> = [
+        std.meta.CallArg { convention: std.meta.Convention.Read, value },
+        std.meta.CallArg { convention: std.meta.Convention.Inout, value: s_expr },
+    ]
+    std.meta.trait_call_typed(mut b, show_def, "show", [], args)
+}
+
+priv fn diag_call(
+    mut b: std.meta.Builder,
+    diag_def: std.meta.Def,
+    member: str,
+    value: std.meta.Expr,
+) -> std.meta.Expr {
+    let args: Vec<std.meta.CallArg> = [
+        std.meta.CallArg { convention: std.meta.Convention.Read, value },
+    ]
+    std.meta.trait_call_typed(mut b, diag_def, member, [], args)
+}
+
+priv fn push_literal(
+    mut b: std.meta.Builder,
+    push_def: std.meta.Def,
+    s_expr: std.meta.Expr,
+    text: str,
+) -> std.meta.Expr {
+    let lit: std.meta.Expr = std.meta.str_lit(mut b, text)
+    let args: Vec<std.meta.CallArg> = [
+        std.meta.CallArg { convention: std.meta.Convention.Inout, value: s_expr },
+        std.meta.CallArg { convention: std.meta.Convention.Read, value: lit },
+    ]
+    std.meta.push_expr(mut b, .Call {
+        callee: push_def,
+        type_args: [],
+        has_member: false,
+        member: "",
+        args,
+    })
+}
+
+priv fn literal_u16(mut b: std.meta.Builder, value: u16) -> std.meta.Expr {
+    std.meta.push_expr(mut b, .Lit { lit: std.meta.Literal.U16 { value } })
+}
+
+priv fn literal_u64(mut b: std.meta.Builder, value: u64) -> std.meta.Expr {
+    std.meta.push_expr(mut b, .Lit { lit: std.meta.Literal.U64 { value } })
+}
+
+priv fn literal_u32(mut b: std.meta.Builder, value: u32) -> std.meta.Expr {
+    std.meta.push_expr(mut b, .Lit { lit: std.meta.Literal.U32 { value } })
+}
+
+priv fn literal_bool(mut b: std.meta.Builder, value: bool) -> std.meta.Expr {
+    std.meta.push_expr(mut b, .Lit { lit: std.meta.Literal.Bool { value } })
+}
+
+priv fn retry_expr(mut b: std.meta.Builder, retry_def: std.meta.Def, m: Meta) -> std.meta.Expr {
+    let fields: Vec<std.meta.FieldInit> = [
+        std.meta.FieldInit { name: "retryable", value: literal_bool(mut b, m.retryable) },
+        std.meta.FieldInit { name: "backoff_ms", value: literal_u64(mut b, m.backoff_ms.to_u64()) },
+        std.meta.FieldInit { name: "max_attempts", value: literal_u32(mut b, m.max_attempts.to_u32()) },
+    ]
+    std.meta.push_expr(mut b, .StructInit {
+        ty: retry_def,
+        type_args: [],
+        fields,
+    })
+}
+
+priv fn show_case_body(
+    mut b: std.meta.Builder,
+    show_def: std.meta.Def,
+    push_def: std.meta.Def,
+    s_expr: std.meta.Expr,
+    case: Case,
+    ops: Vec<std.meta.Operand>,
+) -> std.meta.Expr {
+    if case.meta.transparent {
+        let Option.Some { value: idx } = case.transparent_source else { return std.meta.unit(mut b) }
+        let value: std.meta.Expr = std.meta.read_op(mut b, ops[idx])
+        return show_call(mut b, show_def, value, s_expr)
+    }
+    let stmts: Vec<std.meta.Expr> = []
+    for seg in case.segs {
+        match seg {
+            .Text { text } => {
+                if !text.is_empty() {
+                    stmts.push(push_literal(mut b, push_def, s_expr, text))
+                }
+            },
+            .Field { index } => {
+                let value: std.meta.Expr = std.meta.read_op(mut b, ops[index])
+                stmts.push(show_call(mut b, show_def, value, s_expr))
+            },
+        }
+    }
+    if stmts.len() == 0u64 {
+        std.meta.unit(mut b)
+    } else {
+        std.meta.block_stmts(mut b, stmts)
+    }
+}
+
+priv fn const_str_arms(
+    mut b: std.meta.Builder,
+    s: std.meta.Schema,
+    cases: Vec<Case>,
+    pick: str,
+) -> std.meta.Expr {
+    let x: std.meta.Expr = std.meta.param(mut b, 0)
+    let arms: Vec<std.meta.MatchArm> = []
+    for c in cases {
+        let pat: std.meta.Pat = std.meta.variant_bind_pat(mut b, s.target, c.name, "m_", c.fields)
+        let value: str = if pick == "code" {
+            c.meta.code.clone()
+        } else if pick == "help" {
+            c.meta.help.clone()
+        } else {
+            c.meta.url.clone()
+        }
+        let body: std.meta.Expr = std.meta.str_lit(mut b, value)
+        arms.push(std.meta.arm(mut b, pat, body))
+    }
+    std.meta.match_expr(mut b, x, arms)
+}
+
+priv fn severity_arms(
+    mut b: std.meta.Builder,
+    s: std.meta.Schema,
+    cases: Vec<Case>,
+    sev_def: std.meta.Def,
+) -> std.meta.Expr {
+    let x: std.meta.Expr = std.meta.param(mut b, 0)
+    let arms: Vec<std.meta.MatchArm> = []
+    for c in cases {
+        let pat: std.meta.Pat = std.meta.variant_bind_pat(mut b, s.target, c.name, "m_", c.fields)
+        let body: std.meta.Expr = std.meta.enum_unit(mut b, sev_def, severity_variant(c.meta.severity))
+        arms.push(std.meta.arm(mut b, pat, body))
+    }
+    std.meta.match_expr(mut b, x, arms)
+}
+
+priv fn http_arms(
+    mut b: std.meta.Builder,
+    s: std.meta.Schema,
+    cases: Vec<Case>,
+) -> std.meta.Expr {
+    let x: std.meta.Expr = std.meta.param(mut b, 0)
+    let arms: Vec<std.meta.MatchArm> = []
+    for c in cases {
+        let pat: std.meta.Pat = std.meta.variant_bind_pat(mut b, s.target, c.name, "m_", c.fields)
+        let body: std.meta.Expr = literal_u16(mut b, c.meta.http.to_u16())
+        arms.push(std.meta.arm(mut b, pat, body))
+    }
+    std.meta.match_expr(mut b, x, arms)
+}
+
+priv fn retry_arms(
+    mut b: std.meta.Builder,
+    s: std.meta.Schema,
+    cases: Vec<Case>,
+    retry_def: std.meta.Def,
+) -> std.meta.Expr {
+    let x: std.meta.Expr = std.meta.param(mut b, 0)
+    let arms: Vec<std.meta.MatchArm> = []
+    for c in cases {
+        let pat: std.meta.Pat = std.meta.variant_bind_pat(mut b, s.target, c.name, "m_", c.fields)
+        let body: std.meta.Expr = retry_expr(mut b, retry_def, c.meta)
+        arms.push(std.meta.arm(mut b, pat, body))
+    }
+    std.meta.match_expr(mut b, x, arms)
+}
+
+priv fn causes_case_expr(
+    mut b: std.meta.Builder,
+    s: std.meta.Schema,
+    text_show_def: std.meta.Def,
+    diag_def: std.meta.Def,
+    vec_new_def: std.meta.Def,
+    vec_push_def: std.meta.Def,
+    vec_len_def: std.meta.Def,
+    str_ty: std.meta.Ty,
+    vec_str_ty: std.meta.Ty,
+    case: Case,
+    ops: Vec<std.meta.Operand>,
+) -> std.meta.Expr {
+    let init_args: Vec<std.meta.CallArg> = []
+    let prev: std.meta.Expr = std.meta.push_expr(mut b, .Call {
+        callee: vec_new_def,
+        type_args: [str_ty],
+        has_member: false,
+        member: "",
+        args: init_args,
+    })
+    for k in 0..case.sources.len() {
+        let idx: u64 = case.sources[k]
+        let value: std.meta.Expr = std.meta.read_op(mut b, ops[idx])
+        let has_diag: bool = std.meta.has_impl(s, case.fields[idx].ty)
+        let show_val: std.meta.Expr = std.meta.push_expr(mut b, .Call {
+            callee: text_show_def,
+            type_args: [],
+            has_member: false,
+            member: "",
+            args: [std.meta.CallArg { convention: std.meta.Convention.Read, value }],
+        })
+        if has_diag {
+            let nested: std.meta.Expr = diag_call(mut b, diag_def, "causes", value)
+            let step: std.meta.Expr = quote {
+                let out: $(vec_str_ty) = $prev;
+                $(vec_push_def)(mut out, $show_val);
+                let cs: $(vec_str_ty) = $nested;
+                let n: u64 = $(vec_len_def)(cs);
+                for i: u64 in 0..n {
+                    $(vec_push_def)(mut out, cs[i].clone());
+                }
+                out
+            }
+            prev = step
+        } else {
+            let step: std.meta.Expr = quote {
+                let out: $(vec_str_ty) = $prev;
+                $(vec_push_def)(mut out, $show_val);
+                out
+            }
+            prev = step
+        }
+    }
+    prev
+}
+
+priv fn causes_arms(
+    mut b: std.meta.Builder,
+    s: std.meta.Schema,
+    cases: Vec<Case>,
+    text_show_def: std.meta.Def,
+    diag_def: std.meta.Def,
+    vec_new_def: std.meta.Def,
+    vec_push_def: std.meta.Def,
+    vec_len_def: std.meta.Def,
+    str_ty: std.meta.Ty,
+    vec_str_ty: std.meta.Ty,
+) -> std.meta.Expr {
+    let x: std.meta.Expr = std.meta.param(mut b, 0)
+    let arms: Vec<std.meta.MatchArm> = []
+    for c in cases {
+        let pat: std.meta.Pat = std.meta.variant_bind_pat(mut b, s.target, c.name, "m_", c.fields)
+        let ops: Vec<std.meta.Operand> = std.meta.local_ops("m_", c.fields)
+        let body: std.meta.Expr = causes_case_expr(
+            mut b, s, text_show_def, diag_def, vec_new_def, vec_push_def, vec_len_def, str_ty, vec_str_ty, c, ops,
+        )
+        arms.push(std.meta.arm(mut b, pat, body))
+    }
+    std.meta.match_expr(mut b, x, arms)
+}
+
+priv fn meta_fn(
+    move name: str,
+    move params: Vec<std.meta.ParamSig>,
+    return_type: std.meta.Ty,
+    move body: std.meta.Expr,
+) -> std.meta.Item {
+    std.meta.Item.Fn {
+        name,
+        params,
+        return_type,
+        r#needs: [],
+        overflow: std.meta.OverflowMode.Default,
+        body,
+    }
+}
+
+priv fn read_param(move name: str, ty: std.meta.Ty) -> std.meta.ParamSig {
+    std.meta.ParamSig {
+        name,
+        ty,
+        convention: std.meta.Convention.Read,
+        attrs: [],
+        refined: .None,
+    }
+}
+
+priv fn impl_member(move name: str, move body: std.meta.Expr) -> std.meta.ImplFn {
+    std.meta.ImplFn {
+        name,
+        overflow: std.meta.OverflowMode.Default,
+        body,
+        always_inline: false,
+    }
+}
+
+priv fn build_error_plan(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.Refused } {
+    std.meta.check_target_non_linear(s)?
+    let info: std.meta.DefInfo = std.meta.def_info(s, s.target)
+    let owner: str = info.name
+    if owner.is_empty() {
+        fail refuse("", "thrombin.Error requires a named enum or struct")
+    }
+    let header: Meta = read_meta(std.meta.def_attrs(s, s.target), base_meta(), owner)?
+    let cases: Vec<Case> = []
+    let is_enum: bool = false
+    match info.shape {
+        .Enum { variants, .. } => {
+            if variants.len() == 0u64 {
+                fail refuse(owner, "thrombin.Error requires an enum with at least one variant")
+            }
+            is_enum = true
+            for i in 0..variants.len() {
+                let v: std.meta.Variant = variants[i]
+                let m: Meta = read_meta(v.attrs, header, v.name)?
+                cases.push(make_case(owner, v.name, v.fields, v.positional, m, false)?)
+            }
+        },
+        .Struct { fields, .. } => {
+            let m: Meta = header
+            for i in 0..fields.len() {
+                let f: std.meta.Field = fields[i]
+                m = read_meta(f.attrs, m, f.name)?
+            }
+            cases.push(make_case(owner, owner, fields, false, m, true)?)
+        },
+        _ => fail refuse(owner, "thrombin.Error can only be derived for an enum or a struct"),
+    }
+
+    let b: std.meta.Builder = std.meta.builder(s)
+    let show_def: std.meta.Def = std.meta.declared_use(s, "std.Show")?
+    let text_show_def: std.meta.Def = std.meta.declared_use(s, "std.text.show")?
+    let text_push_def: std.meta.Def = std.meta.declared_use(s, "std.text.push")?
+    let vec_def: std.meta.Def = std.meta.declared_use(s, "std.Vec")?
+    let vec_new_def: std.meta.Def = std.meta.declared_use(s, "std.Vec.new")?
+    let vec_push_def: std.meta.Def = std.meta.declared_use(s, "std.Vec.push")?
+    let vec_len_def: std.meta.Def = std.meta.declared_use(s, "std.Vec.len")?
+    let sev_def: std.meta.Def = std.meta.declared_use(s, "thrombin.Severity")?
+    let retry_def: std.meta.Def = std.meta.declared_use(s, "thrombin.RetryHint")?
+    let diag_def: std.meta.Def = std.meta.declared_use(s, "thrombin.Diagnostic")?
+
+    let target_ty: std.meta.Ty = push_ty_like(mut b, s.target, [])
+    let str_ty: std.meta.Ty = std.meta.push_ty(mut b, .Str)
+    let u16_ty: std.meta.Ty = std.meta.push_ty(mut b, .Scalar { kind: std.meta.Scalar.U16 })
+    let sev_ty: std.meta.Ty = push_ty_like(mut b, sev_def, [])
+    let retry_ty: std.meta.Ty = push_ty_like(mut b, retry_def, [])
+    let vec_str_ty: std.meta.Ty = push_ty_like(mut b, vec_def, [str_ty])
+
+    // Show impl body.
+    let show_body: std.meta.Expr = if is_enum {
+        let x: std.meta.Expr = std.meta.param(mut b, 0)
+        let s_expr: std.meta.Expr = std.meta.param(mut b, 1)
+        let arms: Vec<std.meta.MatchArm> = []
+        for c in cases {
+            let pat: std.meta.Pat = std.meta.variant_bind_pat(mut b, s.target, c.name, "s_", c.fields)
+            let ops: Vec<std.meta.Operand> = std.meta.local_ops("s_", c.fields)
+            let body: std.meta.Expr = show_case_body(mut b, show_def, text_push_def, s_expr, c, ops)
+            arms.push(std.meta.arm(mut b, pat, body))
+        }
+        std.meta.match_expr(mut b, x, arms)
+    } else {
+        let s_expr: std.meta.Expr = std.meta.param(mut b, 1)
+        let c: Case = cases[0]
+        let ops: Vec<std.meta.Operand> = std.meta.struct_ops(0, c.fields)
+        show_case_body(mut b, show_def, text_push_def, s_expr, c, ops)
+    }
+
+    // Diagnostic impl bodies.
+    let x0: std.meta.Expr = std.meta.param(mut b, 0)
+    let message_body: std.meta.Expr = std.meta.push_expr(mut b, .Call {
+        callee: text_show_def,
+        type_args: [],
+        has_member: false,
+        member: "",
+        args: [std.meta.CallArg { convention: std.meta.Convention.Read, value: x0 }],
+    })
+
+    let code_body: std.meta.Expr = if is_enum {
+        const_str_arms(mut b, s, cases, "code")
+    } else {
+        std.meta.str_lit(mut b, cases[0].meta.code)
+    }
+    let help_body: std.meta.Expr = if is_enum {
+        const_str_arms(mut b, s, cases, "help")
+    } else {
+        std.meta.str_lit(mut b, cases[0].meta.help)
+    }
+    let url_body: std.meta.Expr = if is_enum {
+        const_str_arms(mut b, s, cases, "url")
+    } else {
+        std.meta.str_lit(mut b, cases[0].meta.url)
+    }
+    let severity_body: std.meta.Expr = if is_enum {
+        severity_arms(mut b, s, cases, sev_def)
+    } else {
+        std.meta.enum_unit(mut b, sev_def, severity_variant(cases[0].meta.severity))
+    }
+    let http_body: std.meta.Expr = if is_enum {
+        http_arms(mut b, s, cases)
+    } else {
+        literal_u16(mut b, cases[0].meta.http.to_u16())
+    }
+    let retry_body: std.meta.Expr = if is_enum {
+        retry_arms(mut b, s, cases, retry_def)
+    } else {
+        retry_expr(mut b, retry_def, cases[0].meta)
+    }
+    let causes_body: std.meta.Expr = if is_enum {
+        causes_arms(
+            mut b, s, cases, text_show_def, diag_def, vec_new_def, vec_push_def, vec_len_def, str_ty, vec_str_ty,
+        )
+    } else {
+        let c: Case = cases[0]
+        let ops: Vec<std.meta.Operand> = std.meta.struct_ops(0, c.fields)
+        causes_case_expr(
+            mut b, s, text_show_def, diag_def, vec_new_def, vec_push_def, vec_len_def, str_ty, vec_str_ty, c, ops,
+        )
+    }
+    let type_name_body: std.meta.Expr = std.meta.str_lit(mut b, owner)
+
+    let items: Vec<std.meta.Item> = []
+
+    // Marker trait impl: `impl thrombin.Error for T {}`.
+    items.push(std.meta.Item.Impl {
+        trait_def: s.trait_def,
+        self_type: target_ty,
+        fns: [],
+    })
+
+    // impl std.Show for T
+    let show_fns: Vec<std.meta.ImplFn> = [impl_member("show", show_body)]
+    items.push(std.meta.Item.Impl {
+        trait_def: show_def,
+        self_type: target_ty,
+        fns: show_fns,
+    })
+
+    // impl thrombin.Diagnostic for T
+    let diag_fns: Vec<std.meta.ImplFn> = [
+        impl_member("message", message_body),
+        impl_member("code", code_body),
+        impl_member("severity", severity_body),
+        impl_member("help", help_body),
+        impl_member("url", url_body),
+        impl_member("retry", retry_body),
+        impl_member("http_status", http_body),
+        impl_member("causes", causes_body),
+        impl_member("type_name", type_name_body),
+    ]
+    items.push(std.meta.Item.Impl {
+        trait_def: diag_def,
+        self_type: target_ty,
+        fns: diag_fns,
+    })
+
+    // Direct free-function methods.
+    let x_param: Vec<std.meta.ParamSig> = [read_param("x", target_ty)]
+    let x_arg: std.meta.Expr = std.meta.param(mut b, 0)
+    let method_specs: Vec<(str, str, std.meta.Ty)> = [
+        ("message", "message", str_ty),
+        ("code", "code", str_ty),
+        ("severity", "severity", sev_ty),
+        ("help", "help", str_ty),
+        ("url", "url", str_ty),
+        ("retry", "retry", retry_ty),
+        ("http_status", "http_status", u16_ty),
+        ("causes", "causes", vec_str_ty),
+    ]
+    for k in 0..method_specs.len() {
+        let spec = method_specs[k]
+        let call: std.meta.Expr = diag_call(mut b, diag_def, spec.1, x_arg)
+        items.push(meta_fn(owner.concat(".").concat(spec.0), x_param.clone(), spec.2, call))
+    }
+
+    std.meta.items(b, items)
+}
+
+@budget(max_steps: 500000)
 pub fn derive_error(s: std.meta.Schema) -> std.meta.DerivePlan {
-    std.meta.DerivePlan.Refuse {
-        field: std.meta.def_info(s, s.target).name,
-        reason: "thrombin.Error derive is not implemented yet",
+    try {
+        build_error_plan(s)?
+    } catch {
+        std.meta.Refused { field, reason } => std.meta.DerivePlan.Refuse { field, reason },
     }
 }

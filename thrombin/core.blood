@@ -171,6 +171,9 @@ pub struct ErrorAttrs {
     pub backoff_ms: i64 = 0,
     pub max_attempts: i64 = 1,
     pub http: i64 = 500,
+    pub source: bool = false,
+    pub from: bool = false,
+    pub transparent: bool = false,
 }
 
 /// Derive marker: `@derive(thrombin.Error)` expands through `thrombin.derive_error`.
@@ -189,22 +192,18 @@ pub struct ErrorAttrs {
         "fn {T}.retry",
         "fn {T}.http_status",
         "fn {T}.causes",
-        
     ],
     uses: [
         std.Show,
         std.text.show,
-        std.text.push_u64,
-        std.text.push_i64,
+        std.text.push,
         std.Vec,
         std.Vec.new,
         std.Vec.push,
-        std.json.encode,
+        std.Vec.len,
         thrombin.Severity,
         thrombin.RetryHint,
         thrombin.Diagnostic,
-        thrombin.Site,
-        thrombin.Attachment,
     ],
 )
 pub trait Error {}

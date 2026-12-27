@@ -1,0 +1,137 @@
+namespace thrombin
+
+priv struct ManualDiag {
+    priv label: str,
+}
+
+impl thrombin.Diagnostic for ManualDiag {
+    fn message(x: Self) -> str {
+        "manual ".concat(x.label)
+    }
+    fn code(x: Self) -> str {
+        "MAN-1"
+    }
+    fn severity(x: Self) -> Severity {
+        Severity.Critical
+    }
+    fn help(x: Self) -> str {
+        "do the thing"
+    }
+    fn url(x: Self) -> str {
+        "https://example.test/manual"
+    }
+    fn retry(x: Self) -> RetryHint {
+        RetryHint.of(25u64, 3u32)
+    }
+    fn http_status(x: Self) -> u16 {
+        503u16
+    }
+    fn causes(x: Self) -> Vec<str> {
+        ["inner"]
+    }
+    fn type_name() -> str {
+        "ManualDiag"
+    }
+}
+
+test "gate G0: Severity names weights and exit codes match the table" {
+    assert Severity.as_str(Severity.Debug) == "debug"
+    assert Severity.as_str(Severity.Info) == "info"
+    assert Severity.as_str(Severity.Warning) == "warning"
+    assert Severity.as_str(Severity.Error) == "error"
+    assert Severity.as_str(Severity.Critical) == "critical"
+    assert Severity.from_str("debug") == .Some(Severity.Debug)
+    assert Severity.from_str("info") == .Some(Severity.Info)
+    assert Severity.from_str("warning") == .Some(Severity.Warning)
+    assert Severity.from_str("error") == .Some(Severity.Error)
+    assert Severity.from_str("critical") == .Some(Severity.Critical)
+    assert Severity.from_str("fatal") is .None
+    assert Severity.weight(Severity.Debug) == 0u8
+    assert Severity.weight(Severity.Info) == 1u8
+    assert Severity.weight(Severity.Warning) == 2u8
+    assert Severity.weight(Severity.Error) == 3u8
+    assert Severity.weight(Severity.Critical) == 4u8
+    assert Severity.exit_code(Severity.Debug) == 0u8
+    assert Severity.exit_code(Severity.Info) == 0u8
+    assert Severity.exit_code(Severity.Warning) == 0u8
+    assert Severity.exit_code(Severity.Error) == 1u8
+    assert Severity.exit_code(Severity.Critical) == 2u8
+    assert Severity.max(Severity.Debug, Severity.Warning) == Severity.Warning
+    assert Severity.max(Severity.Error, Severity.Critical) == Severity.Critical
+    assert Severity.max(Severity.Info, Severity.Debug) == Severity.Info
+}
+
+test "gate G0: RetryHint retryability and exponential backoff" {
+    let none = RetryHint.none()
+    assert none.retryable == false
+    assert none.backoff_ms == 0u64
+    assert none.max_attempts == 1u32
+    assert !none.should_retry(0u32)
+    assert RetryHint.delay_ms(none, 1u32) == 0u64
+    let h = RetryHint.of(100u64, 3u32)
+    assert h.retryable == true
+    assert h.backoff_ms == 100u64
+    assert h.max_attempts == 3u32
+    assert h.should_retry(0u32)
+    assert h.should_retry(2u32)
+    assert !h.should_retry(3u32)
+    assert RetryHint.of(10u64, 0u32).max_attempts == 1u32
+    assert RetryHint.delay_ms(h, 1u32) == 100u64
+    assert RetryHint.delay_ms(h, 2u32) == 200u64
+    assert RetryHint.delay_ms(h, 3u32) == 400u64
+    assert RetryHint.delay_ms(h, 4u32) == 800u64
+    assert RetryHint.delay_ms(h, 20u32) == 60000u64
+    assert RetryHint.delay_ms(RetryHint.of(0u64, 3u32), 1u32) == 0u64
+    assert RetryHint.delay_ms(RetryHint.of(50000u64, 2u32), 2u32) == 60000u64
+    assert RetryHint.delay_ms(RetryHint.of(70000u64, 2u32), 1u32) == 60000u64
+}
+
+test "gate G0: Site renders file line col and unknown sites" {
+    let unknown = Site.here()
+    assert !Site.is_known(unknown)
+    assert Site.render(unknown) == ""
+    let at = Site.at("src/main.blood", 12u32, 4u32)
+    assert Site.is_known(at)
+    assert Site.render(at) == "src/main.blood:12:4"
+    let file_only = Site { id: 0u64, file: "src/lib.blood", line: 0u32, col: 0u32 }
+    assert Site.render(file_only) == "src/lib.blood"
+    let id_only = Site { id: 7u64, file: "", line: 0u32, col: 0u32 }
+    assert Site.is_known(id_only)
+    assert Site.render(id_only) == "site#7"
+}
+
+test "gate G0: Attachment and ErrorAttrs expose their fields" {
+    let a = Attachment { key: "tenant", value: "acme" }
+    assert a.key == "tenant"
+    assert a.value == "acme"
+    let d = ErrorAttrs { }
+    assert d.error == ""
+    assert d.code == ""
+    assert d.help == ""
+    assert d.url == ""
+    assert d.severity == "error"
+    assert d.retryable == false
+    assert d.backoff_ms == 0
+    assert d.max_attempts == 1
+    assert d.http == 500
+    assert d.source == false
+    assert d.from == false
+    assert d.transparent == false
+    let custom = ErrorAttrs { error: "x", code: "C-1", severity: "warning", retryable: true, http: 404 }
+    assert custom.code == "C-1"
+    assert custom.severity == "warning"
+    assert custom.http == 404
+}
+
+test "gate G0: Diagnostic trait methods are callable through the trait" {
+    let d = ManualDiag { label: "x" }
+    assert thrombin.Diagnostic.message(d) == "manual x"
+    assert thrombin.Diagnostic.code(d) == "MAN-1"
+    assert thrombin.Diagnostic.severity(d) == Severity.Critical
+    assert thrombin.Diagnostic.help(d) == "do the thing"
+    assert thrombin.Diagnostic.url(d) == "https://example.test/manual"
+    assert thrombin.Diagnostic.retry(d) == RetryHint.of(25u64, 3u32)
+    assert thrombin.Diagnostic.http_status(d) == 503u16
+    assert thrombin.Diagnostic.causes(d).len() == 1u64
+    assert thrombin.Diagnostic.type_name<ManualDiag>() == "ManualDiag"
+}
