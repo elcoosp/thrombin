@@ -248,3 +248,52 @@ test "gate G6: a thousand context-and-attachment steps keep flattening order" {
     assert Report.site(r).file == "f.blood"
     assert Report.site(r).line == 1u32
 }
+
+test "gate G7: two thousand group members aggregate without panicking" {
+    let g: Group = Group.new()
+    for i in 0u64..2000u64 {
+        let r: Report = Report.from_message("error ${i}")
+        Group.push(mut g, move r)
+    }
+    assert Group.len(g) == 2000u64
+    assert Group.severity(g) == Severity.Error
+    assert Group.exit_code(g) == 1u8
+    assert Report.message(g.errors[0u64]) == "error 0"
+    assert Report.message(g.errors[1999u64]) == "error 1999"
+}
+
+test "gate G7: merging a large group appends in order" {
+    let a: Group = Group.new()
+    Group.push(mut a, stress_bad("head"))
+    let b: Group = Group.new()
+    for i in 0u64..2000u64 {
+        let r: Report = stress_warn("${i}")
+        Group.push(mut b, move r)
+    }
+    Group.merge(mut a, move b)
+    assert Group.len(a) == 2001u64
+    assert Group.severity(a) == Severity.Error
+    assert Report.message(a.errors[0u64]) == "bad head"
+    assert Report.message(a.errors[1u64]) == "warn 0"
+    assert Report.message(a.errors[2000u64]) == "warn 1999"
+}
+
+test "gate G7: severity extremes and empty fields stay deterministic" {
+    let g: Group = Group.new()
+    Group.push(mut g, Report.from_meta<CodelessError>(CodelessError { detail: "" }))
+    assert Group.severity(g) == Severity.Info
+    assert Group.exit_code(g) == 0u8
+    assert Group.codes(g).len() == 0u64
+    Group.push(mut g, Report.from_meta<StressError>(StressError.Warn { detail: "" }))
+    assert Group.severity(g) == Severity.Warning
+    assert Group.exit_code(g) == 0u8
+    Group.push(mut g, Report.from_meta<StressError>(StressError.Bad { detail: "" }))
+    assert Group.severity(g) == Severity.Error
+    assert Group.exit_code(g) == 1u8
+    Group.push(mut g, Report.from_meta<StressError>(StressError.Fatal { detail: "" }))
+    assert Group.severity(g) == Severity.Critical
+    assert Group.exit_code(g) == 2u8
+    assert Group.codes(g) == ["STR-001", "STR-002", "STR-003"]
+    assert Report.message(g.errors[0u64]) == "codeless "
+    assert Report.message(g.errors[3u64]) == "fatal "
+}

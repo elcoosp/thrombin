@@ -86,6 +86,36 @@ test "gate G0: RetryHint retryability and exponential backoff" {
     assert RetryHint.delay_ms(RetryHint.of(70000u64, 2u32), 1u32) == 60000u64
 }
 
+test "gate G0: RetryHint delay_ms caps for huge attempts and backoffs" {
+    assert RetryHint.delay_ms(RetryHint.of(1u64, 2u32), 4294967295u32) == 60000u64
+    assert RetryHint.delay_ms(RetryHint.of(18446744073709551615u64, 2u32), 1u32) == 60000u64
+    assert RetryHint.delay_ms(RetryHint.of(18446744073709551615u64, 2u32), 4294967295u32) == 60000u64
+    assert RetryHint.delay_ms(RetryHint.of(60000u64, 2u32), 4294967295u32) == 60000u64
+    assert RetryHint.delay_ms(RetryHint.of(59999u64, 2u32), 4294967295u32) == 60000u64
+    assert RetryHint.delay_ms(RetryHint.of(100u64, 2u32), 0u32) == 100u64
+}
+
+test "gate G0: RetryHint should_retry boundaries and attempt normalization" {
+    let h = RetryHint.of(10u64, 3u32)
+    assert h.should_retry(0u32)
+    assert h.should_retry(2u32)
+    assert !h.should_retry(3u32)
+    assert !h.should_retry(4294967295u32)
+    let max = RetryHint.of(10u64, 4294967295u32)
+    assert max.max_attempts == 4294967295u32
+    assert max.should_retry(0u32)
+    assert max.should_retry(4294967294u32)
+    assert !max.should_retry(4294967295u32)
+    assert !RetryHint.none().should_retry(0u32)
+    assert !RetryHint.none().should_retry(4294967295u32)
+    let one = RetryHint.of(0u64, 0u32)
+    assert one.retryable
+    assert one.max_attempts == 1u32
+    assert one.should_retry(0u32)
+    assert !one.should_retry(1u32)
+    assert RetryHint.delay_ms(one, 1u32) == 0u64
+}
+
 test "gate G0: Site renders file line col and unknown sites" {
     let unknown = Site.here()
     assert !Site.is_known(unknown)

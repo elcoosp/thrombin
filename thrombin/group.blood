@@ -45,7 +45,5 @@ pub fn Group.codes(g: Group) -> Vec<str> {
 }
 
 pub fn Group.merge(mut g: Group, move other: Group) -> () {
-    for e in other.errors {
-        g.errors.push(e.clone())
-    }
+    g.errors.append_move(move other.errors)
 }
