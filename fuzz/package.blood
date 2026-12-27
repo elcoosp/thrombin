@@ -8,12 +8,12 @@ Package {
     deps: [
         Dep { name: "thrombin" },
         Dep { name: "verify", source: .Blood },
-        Dep { name: "coag.campaign", source: .Git { url: "https://github.com/elcoosp/coag", rev: "9dfef5af57bc9e0b97fbc8104fbfd1c13f42319f", path: "campaign" }, caps: [.Clock, .Env, .Fs, .Scheduler] },
-        Dep { name: "coag.corpus", source: .Git { url: "https://github.com/elcoosp/coag", rev: "9dfef5af57bc9e0b97fbc8104fbfd1c13f42319f", path: "corpus" }, caps: [.Fs] },
-        Dep { name: "coag.cov", source: .Git { url: "https://github.com/elcoosp/coag", rev: "9dfef5af57bc9e0b97fbc8104fbfd1c13f42319f", path: "cov" } },
-        Dep { name: "coag.fit", source: .Git { url: "https://github.com/elcoosp/coag", rev: "9dfef5af57bc9e0b97fbc8104fbfd1c13f42319f", path: "fit" }, caps: [.Fs] },
-        Dep { name: "coag.gram", source: .Git { url: "https://github.com/elcoosp/coag", rev: "9dfef5af57bc9e0b97fbc8104fbfd1c13f42319f", path: "gram" }, caps: [.Clock, .Env, .Fs, .Scheduler] },
-        Dep { name: "coag.report", source: .Git { url: "https://github.com/elcoosp/coag", rev: "9dfef5af57bc9e0b97fbc8104fbfd1c13f42319f", path: "report" }, caps: [.Fs] },
-        Dep { name: "coag.sched", source: .Git { url: "https://github.com/elcoosp/coag", rev: "9dfef5af57bc9e0b97fbc8104fbfd1c13f42319f", path: "sched" } },
+        Dep { name: "coag.campaign", source: .Git { url: "https://github.com/elcoosp/coag", rev: "v0.1.0", path: "campaign" }, caps: [.Clock, .Env, .Fs, .Scheduler] },
+        Dep { name: "coag.corpus", source: .Git { url: "https://github.com/elcoosp/coag", rev: "v0.1.0", path: "corpus" }, caps: [.Fs] },
+        Dep { name: "coag.cov", source: .Git { url: "https://github.com/elcoosp/coag", rev: "v0.1.0", path: "cov" } },
+        Dep { name: "coag.fit", source: .Git { url: "https://github.com/elcoosp/coag", rev: "v0.1.0", path: "fit" }, caps: [.Fs] },
+        Dep { name: "coag.gram", source: .Git { url: "https://github.com/elcoosp/coag", rev: "v0.1.0", path: "gram" }, caps: [.Clock, .Env, .Fs, .Scheduler] },
+        Dep { name: "coag.report", source: .Git { url: "https://github.com/elcoosp/coag", rev: "v0.1.0", path: "report" }, caps: [.Fs] },
+        Dep { name: "coag.sched", source: .Git { url: "https://github.com/elcoosp/coag", rev: "v0.1.0", path: "sched" } },
     ]
 }

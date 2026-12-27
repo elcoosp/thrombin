@@ -168,7 +168,7 @@ The typed path stays allocation-free until display. The erasure boundary (`Repor
 The `fuzz/` workspace member dogfoods [coag](https://github.com/elcoosp/coag), Blood's fuzzing and
 property-campaign runner, against thrombin's public invariants. The `thrombin` library package stays
 at `caps: []` with zero dependencies; only `thrombin.fuzz` depends on coag, pinned to the GitHub
-commit `9dfef5af57bc9e0b97fbc8104fbfd1c13f42319f` in `fuzz/package.blood` and `package.lock`.
+tag `v0.1.0` (peeled `e28edde633ad3c5d0a9d3be6935238d61d4732cf`) in `fuzz/package.blood` and `package.lock`.
 
 Four coag targets run in parallel worker campaigns:
 
@@ -195,7 +195,7 @@ The committed reference run is in [ledger/thrombin.jsonl](ledger/thrombin.jsonl)
 0 failures, every verdict `Sampled` (novel edges 18 / 14 / 10 / 9). The fuzz harness also surfaced a
 packaging bug upstream in coag (sub-packages declared `caps: []` so external consumers could not
 grant the capabilities their own code needed, [elcoosp/coag#2](https://github.com/elcoosp/coag/issues/2)),
-fixed upstream at the pinned SHA. No thrombin invariant failed.
+fixed upstream in v0.1.0. No thrombin invariant failed.
 
 ## Status and support
 
