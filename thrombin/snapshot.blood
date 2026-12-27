@@ -40,6 +40,42 @@ pub fn Report.snapshot(r: Report) -> Snapshot {
     }
 }
 
+/// Rehydrate a report from the neutral snapshot model so external libraries that own their own
+/// diagnostic vocabulary can render through thrombin. A top-level known `site` becomes the first
+/// context frame when none is present, preserving source locations for foreign diagnostics.
+pub fn Report.from_snapshot(move s: Snapshot) -> Report {
+    let frames: Vec<Frame> = s.context
+    if frames.len() == 0u64 && Site.is_known(s.site) {
+        frames.push(Frame { message: "", site: s.site.clone(), attachments: [], notes: [] })
+    }
+    Report {
+        kind: s.kind,
+        message: s.message,
+        code: s.code,
+        severity: s.severity,
+        help: s.help,
+        url: s.url,
+        retry: s.retry,
+        http: s.http_status,
+        causes: s.causes,
+        frames: frames,
+        attachments: s.attachments,
+        notes: s.notes,
+        payload: s.payload,
+        bt: s.backtrace,
+    }
+}
+
+/// Render a neutral snapshot through any thrombin handler.
+pub fn Snapshot.render(move s: Snapshot, h: Handler) -> str {
+    thrombin.Report.render(thrombin.Report.from_snapshot(move s), h)
+}
+
+/// Render a neutral snapshot through any thrombin handler with explicit options.
+pub fn Snapshot.render_with(move s: Snapshot, h: Handler, o: RenderOptions) -> str {
+    thrombin.Report.render_with(thrombin.Report.from_snapshot(move s), h, o)
+}
+
 /// RFC 8259 string escaping: `"`, `\`, and all control bytes 0x00..=0x1f as `\u00xx`.
 /// Bytes >= 0x20 pass through untouched in UTF-8 runs.
 priv fn push_json_str(mut out: str, s: str) -> () {

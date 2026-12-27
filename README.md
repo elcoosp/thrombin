@@ -7,7 +7,7 @@
   <p>
     <a href="https://github.com/elcoosp/thrombin/actions/workflows/ci.yml"><img src="https://github.com/elcoosp/thrombin/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"/></a>
     <a href="https://github.com/elcoosp/thrombin"><img src="https://cdn.jsdelivr.net/gh/elcoosp/thrombin@main/docs/badges/blood.svg" alt="Blood 0.0.25"/></a>
-    <a href="https://github.com/elcoosp/thrombin"><img src="https://cdn.jsdelivr.net/gh/elcoosp/thrombin@main/docs/badges/tests.svg" alt="190 tests passing"/></a>
+    <a href="https://github.com/elcoosp/thrombin"><img src="https://cdn.jsdelivr.net/gh/elcoosp/thrombin@main/docs/badges/tests.svg" alt="194 tests passing"/></a>
     <a href="https://github.com/elcoosp/thrombin/blob/main/LICENSE"><img src="https://cdn.jsdelivr.net/gh/elcoosp/thrombin@main/docs/badges/license.svg" alt="MIT license"/></a>
   </p>
   <p>
@@ -15,6 +15,7 @@
     <a href="#usage">Usage</a> •
     <a href="#benchmarks">Benchmarks</a> •
     <a href="#fuzzing">Fuzzing</a> •
+    <a href="#adopting-thrombin">Adopting</a> •
     <a href="#how-it-works">How it works</a> •
     <a href="ARCHITECTURE.md">Architecture</a>
   </p>
@@ -50,7 +51,7 @@ error[CFG-002]: invalid value for server.port: expected `number` at column 12
     1. expected `number` at column 12
 ```
 
-Run the whole suite with `blood check && blood lint && blood test` (190 tests).
+Run the whole suite with `blood check && blood lint && blood test` (194 tests).
 
 ## Features
 
@@ -196,6 +197,80 @@ The committed reference run is in [ledger/thrombin.jsonl](ledger/thrombin.jsonl)
 packaging bug upstream in coag (sub-packages declared `caps: []` so external consumers could not
 grant the capabilities their own code needed, [elcoosp/coag#2](https://github.com/elcoosp/coag/issues/2)),
 fixed upstream in v0.1.0. No thrombin invariant failed.
+
+## Adopting thrombin
+
+Thrombin is the shared error/diagnostic layer for the Blood stack: one `@derive`, one `Report`, and
+four renderers (`Graphical`, `Compact`, `Json`, `Github`) that every library can emit. Add it as a
+pinned GitHub dependency (`blood pkg add github:elcoosp/thrombin@<commit> --path thrombin --name thrombin`)
+or copy the snippets below.
+
+### Typed libraries (clot, trabecule)
+
+Own your error enum and derive diagnostics once; `Report.from<T>` erases it for propagation:
+
+```blood
+@derive(thrombin.Error, Eq, std.Json)
+@thrombin.Error(url: "https://example.dev/errors/")
+pub enum StoreError {
+    @thrombin.Error(error: "row {id} not found", code: "STORE-404", help: "refresh the table", http: 404)
+    RowMissing { id: str },
+
+    @thrombin.Error(error: "write conflict on {table}", code: "STORE-409", severity: "warning", retryable: true, backoff_ms: 50, max_attempts: 3)
+    Conflict { table: str },
+}
+
+let r: thrombin.Report = thrombin.Report.from<StoreError>(StoreError.RowMissing { id: "42" })
+let text: str = thrombin.Report.render(r, thrombin.Handler.Compact)
+```
+
+Return `fails { thrombin.Report }` across your APIs, or convert at the boundary with
+`Report.from<T>(e)`. Severity drives `Report.exit_code`.
+
+### Foreign diagnostics (aorte CLI, glotte i18n, bsx source maps)
+
+Libraries that already own their messages, plural rules or source spans can feed the neutral
+`Snapshot` model without adopting the derive macro. `Snapshot.render` and `Snapshot.render_with`
+run the same four handlers, including sanitization and width options:
+
+```blood
+let snap: thrombin.Snapshot = thrombin.Snapshot {
+    kind: "bsx.CompileError",
+    message: localized_message,          // glotte: translated + pluralized text
+    code: "BSX-001",
+    severity: thrombin.Severity.Error,
+    help: "check the source span",
+    url: "https://example.dev/bsx/errors/",
+    retry: thrombin.RetryHint.none(),
+    http_status: 422u16,
+    causes: ["parser expected a declaration"],
+    context: [thrombin.Frame {
+        message: "compiling main.bsx",
+        site: thrombin.Site.at(file, line, col),   // bsx: mapped source location
+        attachments: [],
+        notes: [],
+    }],
+    attachments: [thrombin.Attachment { key: "span", value: "12:7..12:15" }],
+    notes: [],
+    payload: "{\"line\":12}",
+    site: thrombin.Site.at(file, line, col),
+    backtrace: ["bsx.parser.parse"],
+}
+let cli_text: str = thrombin.Snapshot.render_with(
+    snap,
+    thrombin.Handler.Graphical,
+    thrombin.RenderOptions { color: true, width: 80u32, ..thrombin.RenderOptions.default() },
+)
+```
+
+- **aorte** renders any library's error through `Snapshot.render_with` or `Report.render_with` and
+  uses `thrombin.Group` for multi-error CLI output and `Report.exit_code` for process status.
+- **glotte** supplies the localized `message`, `help` and `notes`; derivations never need to know
+  about translation.
+- **bsx** maps its source spans to `thrombin.Site`/`Frame.site`; `Report.site` feeds the `at:` line
+  and GitHub `file=/line=` annotations automatically.
+- Both paths interoperate: `Report.snapshot(r)` exports a report, and
+  `Report.from_snapshot(s)` rehydrates a snapshot for rendering.
 
 ## Status and support
 

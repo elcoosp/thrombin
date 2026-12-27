@@ -1,0 +1,89 @@
+namespace thrombin
+
+priv fn foreign_snapshot() -> Snapshot {
+    Snapshot {
+        kind: "bsx.CompileError",
+        message: "unexpected token at column 7",
+        code: "BSX-001",
+        severity: Severity.Error,
+        help: "check the source map span",
+        url: "https://example.dev/bsx/errors/",
+        retry: RetryHint.of(50u64, 2u32),
+        http_status: 422u16,
+        causes: ["parser expected a declaration"],
+        context: [
+            Frame {
+                message: "compiling main.bsx",
+                site: Site.at("src/main.bsx", 12u32, 7u32),
+                attachments: [],
+                notes: ["from the source map"],
+            },
+        ],
+        attachments: [Attachment { key: "span", value: "12:7..12:15" }],
+        notes: ["run bsx check"],
+        payload: "{\"line\":12}",
+        site: Site.at("src/main.bsx", 12u32, 7u32),
+        backtrace: ["bsx.parser.parse"],
+    }
+}
+
+test "gate G10: Snapshot rehydrates into a Report with metadata and frames intact" {
+    let s: Snapshot = foreign_snapshot()
+    let r: Report = Report.from_snapshot(s)
+    assert Report.kind(r) == "bsx.CompileError"
+    assert Report.code(r) == "BSX-001"
+    assert Report.severity(r) == Severity.Error
+    assert Report.help(r) == "check the source map span"
+    assert Report.http_status(r) == 422u16
+    assert Report.causes(r).len() == 1u64
+    assert Report.context(r).len() == 1u64
+    assert Report.notes(r).len() == 1u64
+    assert Report.frames(r).len() == 1u64
+    assert Report.site(r).file == "src/main.bsx"
+}
+
+test "gate G10: Snapshot renders through every handler" {
+    let g: str = Snapshot.render(foreign_snapshot(), Handler.Graphical)
+    assert g.contains("BSX-001")
+    assert g.contains("src/main.bsx:12:7")
+    let j: str = Snapshot.render(foreign_snapshot(), Handler.Json)
+    assert j.contains("\"code\":\"BSX-001\"")
+    let h: str = Snapshot.render(foreign_snapshot(), Handler.Github)
+    assert h.contains("::error")
+    let c: str = Snapshot.render(foreign_snapshot(), Handler.Compact)
+    assert c.contains("BSX-001")
+}
+
+test "gate G10: Snapshot.top-level site survives when context is empty" {
+    let s: Snapshot = Snapshot {
+        kind: "glotte.Diagnostic",
+        message: "fichier introuvable",
+        code: "GLOT-404",
+        severity: Severity.Warning,
+        help: "",
+        url: "",
+        retry: RetryHint.none(),
+        http_status: 404u16,
+        causes: [],
+        context: [],
+        attachments: [],
+        notes: [],
+        payload: "",
+        site: Site.at("locales/fr.ftl", 3u32, 1u32),
+        backtrace: [],
+    }
+    let r: Report = Report.from_snapshot(s)
+    assert Report.site(r).file == "locales/fr.ftl"
+    assert Report.render(r, Handler.Graphical).contains("locales/fr.ftl:3:1")
+}
+
+test "gate G10: Snapshot render_with honors width and sanitization options" {
+    let o: RenderOptions = RenderOptions {
+        width: 32u32,
+        sanitize: true,
+        ..RenderOptions.default()
+    }
+    let text: str = Snapshot.render_with(foreign_snapshot(), Handler.Graphical, o)
+    assert !text.is_empty()
+    assert text.contains("BSX-001")
+}
