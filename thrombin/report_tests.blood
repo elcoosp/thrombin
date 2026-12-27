@@ -1,0 +1,326 @@
+/// Report, context chain and downcast tests. Owned by lane B.
+namespace thrombin
+
+@derive(Eq, Show, std.Json)
+pub enum TestError {
+    Missing { path: str },
+    Fatal { detail: str },
+}
+
+impl thrombin.Diagnostic for TestError {
+    fn message(x: TestError) -> str {
+        match x {
+            TestError.Missing { path } => "missing ${path}",
+            TestError.Fatal { detail } => "fatal ${detail}",
+        }
+    }
+    fn code(x: TestError) -> str {
+        match x {
+            TestError.Missing { .. } => "TST-001",
+            TestError.Fatal { .. } => "TST-002",
+        }
+    }
+    fn severity(x: TestError) -> thrombin.Severity {
+        match x {
+            TestError.Missing { .. } => thrombin.Severity.Warning,
+            TestError.Fatal { .. } => thrombin.Severity.Critical,
+        }
+    }
+    fn help(x: TestError) -> str {
+        "run `app init` first"
+    }
+    fn url(x: TestError) -> str {
+        "https://example.dev/errors/TST"
+    }
+    fn retry(x: TestError) -> thrombin.RetryHint {
+        match x {
+            TestError.Missing { .. } => thrombin.RetryHint.none(),
+            TestError.Fatal { .. } => thrombin.RetryHint.of(250u64, 4u32),
+        }
+    }
+    fn http_status(x: TestError) -> u16 {
+        match x {
+            TestError.Missing { .. } => 404u16,
+            TestError.Fatal { .. } => 503u16,
+        }
+    }
+    fn causes(x: TestError) -> Vec<str> {
+        match x {
+            TestError.Missing { .. } => [],
+            TestError.Fatal { .. } => ["first cause", "second cause"],
+        }
+    }
+    fn type_name() -> str {
+        "TestError"
+    }
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct OtherError {
+    pub n: u64,
+}
+
+impl thrombin.Diagnostic for OtherError {
+    fn message(_x: OtherError) -> str {
+        "other error"
+    }
+    fn code(_x: OtherError) -> str {
+        "OTH-001"
+    }
+    fn severity(_x: OtherError) -> thrombin.Severity {
+        thrombin.Severity.Error
+    }
+    fn help(_x: OtherError) -> str {
+        ""
+    }
+    fn url(_x: OtherError) -> str {
+        ""
+    }
+    fn retry(_x: OtherError) -> thrombin.RetryHint {
+        thrombin.RetryHint.none()
+    }
+    fn http_status(_x: OtherError) -> u16 {
+        500u16
+    }
+    fn causes(_x: OtherError) -> Vec<str> {
+        []
+    }
+    fn type_name() -> str {
+        "OtherError"
+    }
+}
+
+@derive(Copy)
+pub struct MetaOnly {
+    pub n: u64,
+}
+
+impl thrombin.Diagnostic for MetaOnly {
+    fn message(x: MetaOnly) -> str {
+        "meta ${x.n}"
+    }
+    fn code(_x: MetaOnly) -> str {
+        ""
+    }
+    fn severity(_x: MetaOnly) -> thrombin.Severity {
+        thrombin.Severity.Warning
+    }
+    fn help(_x: MetaOnly) -> str {
+        ""
+    }
+    fn url(_x: MetaOnly) -> str {
+        ""
+    }
+    fn retry(_x: MetaOnly) -> thrombin.RetryHint {
+        thrombin.RetryHint.none()
+    }
+    fn http_status(_x: MetaOnly) -> u16 {
+        500u16
+    }
+    fn causes(_x: MetaOnly) -> Vec<str> {
+        []
+    }
+    fn type_name() -> str {
+        "MetaOnly"
+    }
+}
+
+priv fn test_missing() -> TestError {
+    TestError.Missing { path: "/etc/app.toml" }
+}
+
+priv fn test_fatal() -> TestError {
+    TestError.Fatal { detail: "boom" }
+}
+
+test "gate G2: from captures metadata, kind and a JSON payload" {
+    let r: Report = Report.from<TestError>(test_missing())
+    assert Report.kind(r) == "TestError"
+    assert Report.message(r) == "missing /etc/app.toml"
+    assert Report.code(r) == "TST-001"
+    assert Report.severity(r) == Severity.Warning
+    assert Report.help(r) == "run `app init` first"
+    assert Report.url(r) == "https://example.dev/errors/TST"
+    assert Report.http_status(r) == 404u16
+    assert Report.retry(r).retryable == false
+    assert Report.causes(r).len() == 0u64
+    assert !Report.payload(r).is_empty()
+    assert Report.payload(r) == "{\"Missing\":{\"path\":\"/etc/app.toml\"}}"
+}
+
+test "gate G2: from carries variant metadata and the cause list" {
+    let r: Report = Report.from<TestError>(test_fatal())
+    assert Report.message(r) == "fatal boom"
+    assert Report.code(r) == "TST-002"
+    assert Report.severity(r) == Severity.Critical
+    assert Report.http_status(r) == 503u16
+    assert Report.retry(r).retryable
+    assert Report.retry(r).backoff_ms == 250u64
+    assert Report.retry(r).max_attempts == 4u32
+    let cs: Vec<str> = Report.causes(r)
+    assert cs.len() == 2u64
+    assert cs[0u64] == "first cause"
+    assert cs[1u64] == "second cause"
+    assert Report.exit_code(r) == 2u8
+}
+
+test "gate G2: from_meta leaves the payload empty and take returns none" {
+    let r: Report = Report.from_meta<TestError>(test_missing())
+    assert Report.kind(r) == "TestError"
+    assert Report.message(r) == "missing /etc/app.toml"
+    assert Report.payload(r) == ""
+    assert Report.is<TestError>(r)
+    let got: Option<TestError> = Report.take<TestError>(move r)
+    assert got is .None
+}
+
+test "gate G2: from_meta still captures metadata" {
+    let r: Report = Report.from_meta<MetaOnly>(MetaOnly { n: 3u64 })
+    assert Report.kind(r) == "MetaOnly"
+    assert Report.message(r) == "meta 3"
+    assert Report.code(r) == ""
+    assert Report.severity(r) == Severity.Warning
+    assert Report.exit_code(r) == 0u8
+    assert !Report.is<TestError>(r)
+    assert Report.is<MetaOnly>(r)
+}
+
+test "gate G2: is and take hit for the captured concrete type" {
+    let r: Report = Report.from<TestError>(test_fatal())
+    assert Report.is<TestError>(r)
+    assert !Report.is<OtherError>(r)
+    let got: Option<TestError> = Report.take<TestError>(move r)
+    assert got is .Some(t) && t == test_fatal()
+}
+
+test "gate G2: take misses when the kind differs" {
+    let r: Report = Report.from<TestError>(test_missing())
+    let got: Option<OtherError> = Report.take<OtherError>(move r)
+    assert got is .None
+}
+
+test "gate G2: a plain message report has no concrete kind" {
+    let r: Report = Report.from_message("plain boom")
+    assert Report.message(r) == "plain boom"
+    assert Report.kind(r) == ""
+    assert !Report.is<TestError>(r)
+    assert Report.severity(r) == Severity.Error
+    assert Report.exit_code(r) == 1u8
+}
+
+test "gate G2: context returns frames outermost first" {
+    let r: Report = Report.from_message("boom")
+    r = Report.ctx(move r, "inner")
+    r = Report.ctx(move r, "middle")
+    r = Report.ctx(move r, "outer")
+    let frames: Vec<Frame> = Report.context(r)
+    assert frames.len() == 3u64
+    assert frames[0u64].message == "outer"
+    assert frames[1u64].message == "middle"
+    assert frames[2u64].message == "inner"
+}
+
+test "gate G2: ctx records unknown sites and ctx_at records explicit sites" {
+    let r: Report = Report.from_message("boom")
+    r = Report.ctx_at(move r, Site.at("inner.blood", 10u32, 2u32), "inner")
+    r = Report.ctx(move r, "middle")
+    r = Report.ctx_at(move r, Site.at("outer.blood", 20u32, 3u32), "outer")
+    let frames: Vec<Frame> = Report.context(r)
+    assert frames[0u64].message == "outer"
+    assert frames[0u64].site.file == "outer.blood"
+    assert frames[1u64].message == "middle"
+    assert !Site.is_known(frames[1u64].site)
+    let s: Site = Report.site(r)
+    assert s.file == "inner.blood"
+    assert s.line == 10u32
+    assert s.col == 2u32
+    assert Site.is_known(s)
+}
+
+test "gate G2: site skips an unknown innermost frame and finds the inner known one" {
+    let r: Report = Report.from_message("boom")
+    r = Report.ctx(move r, "innermost")
+    r = Report.ctx_at(move r, Site.at("known.blood", 7u32, 1u32), "outer")
+    let s: Site = Report.site(r)
+    assert s.file == "known.blood"
+    assert s.line == 7u32
+}
+
+test "gate G2: site is unknown when no known frame exists" {
+    let r: Report = Report.from_message("boom").ctx("only")
+    assert !Site.is_known(Report.site(r))
+    assert !Site.is_known(Report.site(Report.from_message("plain")))
+}
+
+test "gate G2: from_frame records a context-only report" {
+    let r: Report = Report.from_frame("adapter frame", Site.at("adapter.blood", 1u32, 1u32))
+    assert Report.message(r) == ""
+    assert Report.kind(r) == ""
+    let frames: Vec<Frame> = Report.context(r)
+    assert frames.len() == 1u64
+    assert frames[0u64].message == "adapter frame"
+    assert Report.site(r).file == "adapter.blood"
+}
+
+test "gate G2: with attaches to the top level when there is no frame" {
+    let r: Report = Report.from_message("boom").with("path", "/etc/app.toml")
+    let atts: Vec<Attachment> = Report.attachments(r)
+    assert atts.len() == 1u64
+    assert atts[0u64].key == "path"
+    assert atts[0u64].value == "/etc/app.toml"
+    assert Report.context(r).len() == 0u64
+}
+
+test "gate G2: with attaches to the outermost frame when one exists" {
+    let r: Report = Report.from_message("boom")
+    r = Report.ctx(move r, "inner").with("k", "inner-value")
+    r = Report.ctx(move r, "outer").with("k", "outer-value")
+    let frames: Vec<Frame> = Report.context(r)
+    assert frames[0u64].message == "outer"
+    assert frames[0u64].attachments.len() == 1u64
+    assert frames[0u64].attachments[0u64].value == "outer-value"
+    assert frames[1u64].message == "inner"
+    assert frames[1u64].attachments.len() == 1u64
+    assert frames[1u64].attachments[0u64].value == "inner-value"
+}
+
+test "gate G2: attachments flatten top-level then outermost frames in order" {
+    let r: Report = Report.from_message("boom").with("top", "0")
+    r = Report.ctx(move r, "inner").with("in", "1")
+    r = Report.ctx(move r, "outer").with("out1", "2").with("out2", "3")
+    let atts: Vec<Attachment> = Report.attachments(r)
+    assert atts.len() == 4u64
+    assert atts[0u64].key == "top"
+    assert atts[1u64].key == "out1"
+    assert atts[2u64].key == "out2"
+    assert atts[3u64].key == "in"
+}
+
+test "gate G2: note and when append top-level notes" {
+    let r: Report = Report.from_message("boom")
+    r = Report.note(move r, "first")
+    r = Report.when(move r, true, "second")
+    r = Report.when(move r, false, "skipped")
+    let notes: Vec<str> = Report.notes(r)
+    assert notes.len() == 2u64
+    assert notes[0u64] == "first"
+    assert notes[1u64] == "second"
+}
+
+test "gate G2: exit_code follows severity" {
+    let m: Report = Report.from_meta<TestError>(test_missing())
+    assert Report.severity(m) == Severity.Warning
+    assert Report.exit_code(m) == 0u8
+    let f: Report = Report.from<TestError>(test_fatal())
+    assert Report.exit_code(f) == 2u8
+}
+
+test "gate G2: frames starts empty and payload is empty for message reports" {
+    let r: Report = Report.from_message("boom")
+    assert Report.payload(r) == ""
+    assert Report.frames(r).len() == 0u64
+    assert Report.causes(r).len() == 0u64
+    assert Report.notes(r).len() == 0u64
+    assert Report.attachments(r).len() == 0u64
+    assert Report.context(r).len() == 0u64
+}

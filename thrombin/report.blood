@@ -49,14 +49,28 @@ priv fn empty_report() -> Report {
     }
 }
 
+priv fn from_diagnostic<T: thrombin.Diagnostic>(e: T) -> Report {
+    let out: Report = empty_report()
+    out.kind = thrombin.Diagnostic.type_name<T>()
+    out.message = thrombin.Diagnostic.message(e)
+    out.code = thrombin.Diagnostic.code(e)
+    out.severity = thrombin.Diagnostic.severity(e)
+    out.help = thrombin.Diagnostic.help(e)
+    out.url = thrombin.Diagnostic.url(e)
+    out.retry = thrombin.Diagnostic.retry(e)
+    out.http = thrombin.Diagnostic.http_status(e)
+    out.causes = thrombin.Diagnostic.causes(e)
+    out
+}
+
 pub fn Report.from<T: thrombin.Diagnostic + std.Json>(e: T) -> Report {
-    let _ = e;
-    empty_report()
+    let out: Report = from_diagnostic<T>(e)
+    out.payload = std.json.encode<T>(e)
+    out
 }
 
 pub fn Report.from_meta<T: thrombin.Diagnostic>(e: T) -> Report {
-    let _ = e;
-    empty_report()
+    from_diagnostic<T>(e)
 }
 
 pub fn Report.from_message(msg: str) -> Report {
@@ -79,17 +93,46 @@ pub fn Report.url(r: Report) -> str { r.url.clone() }
 pub fn Report.retry(r: Report) -> RetryHint { r.retry }
 pub fn Report.http_status(r: Report) -> u16 { r.http }
 pub fn Report.causes(r: Report) -> Vec<str> { r.causes.clone() }
-pub fn Report.context(r: Report) -> Vec<Frame> { r.frames.clone() }
-pub fn Report.attachments(r: Report) -> Vec<Attachment> { r.attachments.clone() }
 pub fn Report.notes(r: Report) -> Vec<str> { r.notes.clone() }
 pub fn Report.payload(r: Report) -> str { r.payload.clone() }
 pub fn Report.kind(r: Report) -> str { r.kind.clone() }
 pub fn Report.frames(r: Report) -> Vec<str> { r.bt.clone() }
 
+/// Context frames, outermost first. Frames are stored innermost first as they are added.
+pub fn Report.context(r: Report) -> Vec<Frame> {
+    let out: Vec<Frame> = []
+    let i: u64 = r.frames.len()
+    while i > 0u64 {
+        i = i - 1u64
+        out.push(r.frames[i].clone())
+    }
+    out
+}
+
+/// Top-level attachments first, then each frame's attachments outermost first.
+pub fn Report.attachments(r: Report) -> Vec<Attachment> {
+    let out: Vec<Attachment> = []
+    for a in r.attachments {
+        out.push(a.clone())
+    }
+    let i: u64 = r.frames.len()
+    while i > 0u64 {
+        i = i - 1u64
+        for a in r.frames[i].attachments {
+            out.push(a.clone())
+        }
+    }
+    out
+}
+
 /// Innermost known site: frame sites newest-first; zero when none was captured.
 pub fn Report.site(r: Report) -> Site {
-    let _ = r;
-    Site { id: 0u64, file: "", line: 0u32, col: 0u32 }
+    for f in r.frames {
+        if Site.is_known(f.site) {
+            return f.site.clone()
+        }
+    }
+    Site.here()
 }
 
 pub fn Report.ctx(move r: Report, msg: str) -> Report {
@@ -106,7 +149,19 @@ pub fn Report.ctx_at(move r: Report, site: Site, msg: str) -> Report {
 
 pub fn Report.with(move r: Report, key: str, value: str) -> Report {
     let out: Report = r
-    out.attachments.push(Attachment { key: key.clone(), value: value.clone() })
+    let a: Attachment = Attachment { key: key.clone(), value: value.clone() }
+    let last: Option<Frame> = try {
+        .Some(out.frames.pop()?)
+    } catch {
+        std.NotFound => .None
+    }
+    if last is .Some(f) {
+        let frame: Frame = f
+        frame.attachments.push(a)
+        out.frames.push(frame)
+    } else {
+        out.attachments.push(a)
+    }
     out
 }
 
@@ -125,13 +180,20 @@ pub fn Report.when(move r: Report, cond: bool, text: str) -> Report {
 }
 
 pub fn Report.is<T: thrombin.Diagnostic>(r: Report) -> bool {
-    let _ = r;
-    false
+    r.kind == thrombin.Diagnostic.type_name<T>()
 }
 
 pub fn Report.take<T: thrombin.Diagnostic + std.Json>(move r: Report) -> Option<T> {
-    let _ = r;
-    .None
+    if r.kind != thrombin.Diagnostic.type_name<T>() {
+        return .None
+    }
+    let text: str = r.payload.clone()
+    let out: Option<T> = try {
+        .Some(std.json.decode<T>(text)?)
+    } catch {
+        std.json.Bad => .None
+    }
+    out
 }
 
 pub fn Report.exit_code(r: Report) -> u8 {
