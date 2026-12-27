@@ -158,6 +158,11 @@ pub fn Site.at(file: str, line: u32, col: u32) -> Site
 pub fn Site.is_known(s: Site) -> bool
 pub fn Site.render(s: Site) -> str
 
+/// Escape C0, DEL and C1 control bytes as literal `\u00XX` for terminal/log safety.
+pub fn sanitize_text(s: str) -> str
+/// Truncate on a UTF-8 boundary to at most `max` bytes, appending `...`; `0` = no limit.
+pub fn clamp_text(s: str, max: u64) -> str
+
 @derive(Eq, Show)
 pub struct Attachment { pub key: str, pub value: str }
 
@@ -323,12 +328,21 @@ pub struct RenderOptions {
     pub show_source: bool = true,
     pub max_causes: u32 = 16u32,
     pub width: u32 = 0u32,
+    pub sanitize: bool = true,
+    pub max_text_bytes: u64 = 0u64,
 }
 
 pub fn RenderOptions.default() -> RenderOptions
 pub fn RenderOptions.plain() -> RenderOptions
 pub fn RenderOptions.with_color(o: RenderOptions, color: bool) -> RenderOptions
 pub fn RenderOptions.with_backtrace(o: RenderOptions, on: bool) -> RenderOptions
+pub fn RenderOptions.with_sanitize(o: RenderOptions, on: bool) -> RenderOptions
+pub fn RenderOptions.with_max_text_bytes(o: RenderOptions, max: u64) -> RenderOptions
+// `sanitize = true` (default) escapes C0/DEL/C1 control bytes in every user-supplied text value for
+// Graphical, Compact and Github so hostile error text cannot inject ANSI/terminal or line sequences.
+// JSON stays structurally escaped (`\u00xx`) and is never double-sanitized.
+// `max_text_bytes > 0` clamps every metadata string in all handlers (JSON metadata included; the raw
+// `payload` stays verbatim so it remains valid JSON).
 // `width > 0` wraps Graphical/Compact/Github lines at that many bytes, continuing at the original
 // indentation plus two spaces (splitting on spaces, never inside a UTF-8 sequence).
 // `backtrace = true` reveals explicit frames (Report.bt / ctx_with markers) in all graphical
@@ -436,6 +450,7 @@ pub struct Snapshot {
 
 pub fn Report.snapshot(r: Report) -> Snapshot
 pub fn Snapshot.json(s: Snapshot) -> str
+pub fn Snapshot.json_with(s: Snapshot, max_text_bytes: u64) -> str
 ```
 
 `Snapshot` is the neutral interchange model: `biopsy` (or any other renderer) consumes it and never
@@ -493,7 +508,8 @@ pub fn Report.http_text(r: Report) -> str
 
 // mcp.blood
 pub fn Report.jsonrpc_code(r: Report) -> i64
-pub fn Report.jsonrpc(move r: Report, id: str) -> str
+pub fn Report.jsonrpc(move r: Report, id: str) -> str          // id is a trusted JSON token
+pub fn Report.jsonrpc_string(move r: Report, id: str) -> str   // id is an untrusted string, escaped
 
 // github.blood
 pub fn Report.github(r: Report) -> str
@@ -685,7 +701,22 @@ order: collect per-index outcomes, then push in index order.
 
 ---
 
-## 8. Determinism, invariants, failure policy
+## 8. Security hardening
+
+- **Untrusted text never reaches a terminal raw.** Graphical, Compact and Github handlers run
+  `sanitize_text` on every user-controlled string (message, help, url, code, kind, site, context,
+  attachments, notes, causes, frames) by default; JSON is structurally escaped per RFC 8259.
+- **GitHub escaping.** `%`, CR and LF are escaped in data; properties also escape `,` and `:`.
+  Sanitization runs before escaping so annotation lines cannot be forged.
+- **Bounded output.** `RenderOptions.max_text_bytes` clamps each metadata field on a UTF-8 boundary
+  in all handlers; raw payloads are left as valid JSON.
+- **Safe JSON-RPC ids.** `jsonrpc` accepts a trusted token; `jsonrpc_string` escapes an untrusted id.
+- **No ambient authority.** `caps: []`, zero dependencies, no FFI, no unsafe, no clocks or env reads.
+- **Fail closed.** Malformed payloads return `.None` on downcast; malformed templates refuse at
+  compile time; retry arithmetic is capped.
+- Full threat table and measurements: [docs/hardening.md](docs/hardening.md).
+
+## 9. Determinism, invariants, failure policy
 
 1. **No host access in the core.** `caps: []`. Env/caps-aware helpers take a lookup callback.
 2. **No clock or randomness in rendering.** The same value renders to the same bytes.
@@ -700,7 +731,7 @@ order: collect per-index outcomes, then push in index order.
 
 ---
 
-## 9. Module map
+## 10. Module map
 
 | File | Owns |
 |---|---|
@@ -718,7 +749,7 @@ order: collect per-index outcomes, then push in index order.
 
 ---
 
-## 10. Decisions (ADRs)
+## 11. Decisions (ADRs)
 
 - **ADR-0001 — Name.** The library is `thrombin`. `cicatrix` is an unrelated incremental-computation
   engine in another repository and is never referenced here.
@@ -737,10 +768,15 @@ order: collect per-index outcomes, then push in index order.
 - **ADR-0006 — Snapshot is the interop boundary.** `biopsy` and any future renderer consume
   `Snapshot`, never `Report` fields.
 - **ADR-0007 — Exit codes from severity.** 0 for Debug/Info/Warning, 1 for Error, 2 for Critical.
+- **ADR-0008 — Secure rendering by default.** Terminal/log renderers escape control bytes and clamp
+  metadata by default; `sanitize(false)` exists for trusted pre-escaped pipelines. JSON is escaped,
+  never sanitized as text; `jsonrpc_string` is the untrusted-id entry point.
+- **ADR-0009 — Zero-clone report rendering.** `Report.render*` renders directly from borrowed
+  `Report` fields instead of materialising an owned `Snapshot`; `render<T>` reuses the same path.
 
 ---
 
-## 11. Verification
+## 12. Verification
 
 - `blood check` — whole workspace, zero errors.
 - `blood lint` — zero findings.
