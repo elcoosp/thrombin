@@ -1,6 +1,51 @@
 /// Example: typed config errors rendered through Report. Owned by lane E.
 namespace example.config
 
-pub fn main() -> u8 {
-    0u8
+@derive(thrombin.Error, Eq, std.Json)
+@thrombin.Error(url: "https://example.dev/errors/")
+pub enum ParseError {
+    @thrombin.Error(error: "unexpected end of file", code: "CFG-010", help: "complete the value")
+    Eof,
+
+    @thrombin.Error(error: "expected `{expected}` at column {col}", code: "CFG-011")
+    Unexpected { expected: str, col: u32 },
+}
+
+@derive(thrombin.Error, Eq, std.Json)
+@thrombin.Error(url: "https://example.dev/errors/", severity: "error")
+pub enum ConfigError {
+    @thrombin.Error(error: "config file {path} not found", code: "CFG-001", help: "run `app init` first", http: 404)
+    Missing { path: str },
+
+    @thrombin.Error(error: "invalid value for {key}: {reason}", code: "CFG-002", help: "fix the value in the settings file", http: 400)
+    Invalid {
+        key: str,
+        @thrombin.Error(source: true)
+        reason: ParseError,
+    },
+
+    // No `@thrombin.Error` message: the generated fallback applies.
+    Unknown { detail: str },
+}
+
+priv fn write_block(text: str) -> bool needs { std.sys.Stdio } {
+    std.sys.Stdio.write_out("${text}\n") catch {
+        std.sys.IoError { .. } => return false,
+    }
+    true
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    let parse: ParseError = ParseError.Unexpected { expected: "number", col: 12u32 }
+    let error: ConfigError = ConfigError.Invalid { key: "server.port", reason: parse }
+    let r0: thrombin.Report = thrombin.Report.from<ConfigError>(error)
+    let r1: thrombin.Report = thrombin.Report.ctx_at(move r0, thrombin.Site.at("examples/config/main.blood", 44u32, 5u32), "reading server section")
+    let r2: thrombin.Report = thrombin.Report.ctx(move r1, "loading settings")
+    let r3: thrombin.Report = thrombin.Report.with(move r2, "path", "/etc/app/settings.toml")
+    let r4: thrombin.Report = thrombin.Report.note(move r3, "run `app init --check` to validate the file")
+    let text: str = thrombin.Report.render(r4, thrombin.Handler.Graphical)
+    if !write_block(text) {
+        return 1u8
+    }
+    thrombin.Report.exit_code(r4)
 }

@@ -1,6 +1,250 @@
 /// Benchmarks for the happy path, error construction, Report, and renders. Owned by lane E.
 namespace bench
 
-test "placeholder bench loads" {
-    assert 1u64 == 1u64
+@derive(thrombin.Error, Eq, std.Json)
+@thrombin.Error(url: "https://example.dev/errors/", severity: "error")
+pub enum BenchError {
+    @thrombin.Error(error: "invalid value `{value}` for `{key}`", code: "BENCH-001", help: "pass a positive integer")
+    Invalid { key: str, value: str },
+
+    @thrombin.Error(error: "numeric failure {code}", code: "BENCH-002")
+    Numeric { code: u64 },
+
+    // No `@thrombin.Error` message: the generated fallback applies.
+    Unknown { detail: str },
+}
+
+@inline(never)
+priv fn check_value(n: u64) -> u64 fails { BenchError } {
+    if n == 0u64 {
+        fail BenchError.Numeric { code: 0u64 }
+    } else {
+        n + 1u64
+    }
+}
+
+@inline(never)
+priv fn happy_propagate(n: u64) -> u64 fails { BenchError } {
+    let v: u64 = check_value(n)?
+    v + 1u64
+}
+
+priv fn sample_error() -> BenchError {
+    BenchError.Invalid { key: "port", value: "abc" }
+}
+
+priv fn sample_report() -> thrombin.Report {
+    let r0: thrombin.Report = thrombin.Report.from<BenchError>(sample_error())
+    let r1: thrombin.Report = thrombin.Report.ctx_at(move r0, thrombin.Site.at("bench/bench.blood", 37u32, 5u32), "reading settings")
+    let r2: thrombin.Report = thrombin.Report.ctx(move r1, "loading settings")
+    let r3: thrombin.Report = thrombin.Report.with(move r2, "path", "/etc/app.toml")
+    thrombin.Report.note(move r3, "run `app init` to create the file")
+}
+
+priv fn time_barrier(iters: u64) -> u64 {
+    let t0: u64 = std.perf.now_ns()
+    let acc: u64 = 0u64
+    let i: u64 = 0u64
+    while i < iters {
+        acc = acc + i.black_box()
+        i = i + 1u64
+    }
+    let elapsed: u64 = std.perf.now_ns() - t0
+    let _ = acc.black_box()
+    elapsed
+}
+
+priv fn time_happy_path(iters: u64) -> u64 {
+    let t0: u64 = std.perf.now_ns()
+    let acc: u64 = 0u64
+    let i: u64 = 0u64
+    while i < iters {
+        acc = acc + (happy_propagate(i) ?? 0u64).black_box()
+        i = i + 1u64
+    }
+    let elapsed: u64 = std.perf.now_ns() - t0
+    let _ = acc.black_box()
+    elapsed
+}
+
+priv fn time_error_construct(iters: u64) -> u64 {
+    let t0: u64 = std.perf.now_ns()
+    let acc: u64 = 0u64
+    let i: u64 = 0u64
+    while i < iters {
+        let e: BenchError = BenchError.Numeric { code: i }
+        let tag: u64 = match e {
+            BenchError.Numeric { code } => code,
+            _ => 0u64,
+        }
+        acc = acc + tag.black_box()
+        i = i + 1u64
+    }
+    let elapsed: u64 = std.perf.now_ns() - t0
+    let _ = acc.black_box()
+    elapsed
+}
+
+priv fn time_show(iters: u64) -> u64 {
+    let e: BenchError = sample_error()
+    let t0: u64 = std.perf.now_ns()
+    let acc: u64 = 0u64
+    let i: u64 = 0u64
+    while i < iters {
+        let s: str = std.text.show(e)
+        acc = acc + s.len()
+        i = i + 1u64
+    }
+    let elapsed: u64 = std.perf.now_ns() - t0
+    let _ = acc.black_box()
+    elapsed
+}
+
+priv fn time_report_from(iters: u64) -> u64 {
+    let e: BenchError = sample_error()
+    let t0: u64 = std.perf.now_ns()
+    let acc: u64 = 0u64
+    let i: u64 = 0u64
+    while i < iters {
+        let r: thrombin.Report = thrombin.Report.from<BenchError>(e)
+        acc = acc + thrombin.Report.exit_code(r).to_u64()
+        i = i + 1u64
+    }
+    let elapsed: u64 = std.perf.now_ns() - t0
+    let _ = acc.black_box()
+    elapsed
+}
+
+priv fn time_report_ctx(iters: u64) -> u64 {
+    let base: thrombin.Report = thrombin.Report.from<BenchError>(sample_error())
+    let report: thrombin.Report = thrombin.Report.ctx(move base, "loading settings")
+    let t0: u64 = std.perf.now_ns()
+    let i: u64 = 0u64
+    while i < iters {
+        report = thrombin.Report.ctx(move report, "loading settings")
+        i = i + 1u64
+    }
+    let elapsed: u64 = std.perf.now_ns() - t0
+    let frames: u64 = thrombin.Report.context(report).len()
+    let _ = frames.black_box()
+    elapsed
+}
+
+priv fn time_render(report: thrombin.Report, handler: thrombin.Handler, iters: u64) -> u64 {
+    let t0: u64 = std.perf.now_ns()
+    let acc: u64 = 0u64
+    let i: u64 = 0u64
+    while i < iters {
+        let s: str = thrombin.Report.render(report, handler)
+        acc = acc + s.len()
+        i = i + 1u64
+    }
+    let elapsed: u64 = std.perf.now_ns() - t0
+    let _ = acc.black_box()
+    elapsed
+}
+
+priv fn time_snapshot_json(snapshot: thrombin.Snapshot, iters: u64) -> u64 {
+    let t0: u64 = std.perf.now_ns()
+    let acc: u64 = 0u64
+    let i: u64 = 0u64
+    while i < iters {
+        let s: str = thrombin.Snapshot.json(snapshot)
+        acc = acc + s.len()
+        i = i + 1u64
+    }
+    let elapsed: u64 = std.perf.now_ns() - t0
+    let _ = acc.black_box()
+    elapsed
+}
+
+priv fn fmt_ns_per_op(elapsed: u64, iters: u64) -> str {
+    if iters == 0u64 {
+        return "0.0"
+    }
+    let whole: u64 = elapsed / iters
+    let frac: u64 = ((elapsed % iters) * 10u64) / iters
+    "${whole}.${frac}"
+}
+
+priv fn write_line(text: str) -> bool needs { std.sys.Stdio } {
+    std.sys.Stdio.write_out("${text}\n") catch {
+        std.sys.IoError { .. } => return false,
+    }
+    true
+}
+
+priv fn emit_row(label: str, iters: u64, elapsed: u64) -> bool needs { std.sys.Stdio } {
+    write_line("${label} | iters=${iters} | total_ns=${elapsed} | ns_per_op=${fmt_ns_per_op(elapsed, iters)}")
+}
+
+test "bench: publish ns/op table" {
+    let cheap: u64 = 100000u64
+    let ctx_iters: u64 = 50000u64
+    let renders: u64 = 10000u64
+
+    let _ = time_barrier(1000u64)
+    let _ = time_happy_path(1000u64)
+    let _ = time_error_construct(1000u64)
+    let _ = time_show(1000u64)
+    let _ = time_report_from(1000u64)
+    let _ = time_report_ctx(1000u64)
+
+    let barrier: u64 = time_barrier(cheap)
+    let happy: u64 = time_happy_path(cheap)
+    let construct: u64 = time_error_construct(cheap)
+    let shown: u64 = time_show(cheap)
+    let from_ns: u64 = time_report_from(cheap)
+    let ctx_ns: u64 = time_report_ctx(ctx_iters)
+
+    let report: thrombin.Report = sample_report()
+    let snapshot: thrombin.Snapshot = thrombin.Report.snapshot(report)
+    let _ = time_render(report, thrombin.Handler.Graphical, 1000u64)
+    let _ = time_render(report, thrombin.Handler.Compact, 1000u64)
+    let _ = time_render(report, thrombin.Handler.Json, 1000u64)
+    let _ = time_snapshot_json(snapshot, 1000u64)
+
+    let graphical_ns: u64 = time_render(report, thrombin.Handler.Graphical, renders)
+    let compact_ns: u64 = time_render(report, thrombin.Handler.Compact, renders)
+    let json_ns: u64 = time_render(report, thrombin.Handler.Json, renders)
+    let snapshot_ns: u64 = time_snapshot_json(snapshot, renders)
+
+    provide { std.sys.Host } {
+        let h: bool = write_line("workload | iters | total_ns | ns_per_op")
+        let r0: bool = emit_row("loop + black_box barrier (baseline)", cheap, barrier)
+        let r1: bool = emit_row("happy path (? propagation, Ok)", cheap, happy)
+        let r2: bool = emit_row("error construct (derived, no formatting)", cheap, construct)
+        let r3: bool = emit_row("Show: std.text.show(err)", cheap, shown)
+        let r4: bool = emit_row("Report.from(err)", cheap, from_ns)
+        let r5: bool = emit_row("Report.ctx (frame push)", ctx_iters, ctx_ns)
+        let r6: bool = emit_row("Report.render Graphical", renders, graphical_ns)
+        let r7: bool = emit_row("Report.render Compact", renders, compact_ns)
+        let r8: bool = emit_row("Report.render Json", renders, json_ns)
+        let r9: bool = emit_row("Snapshot.json", renders, snapshot_ns)
+        assert h
+        assert r0
+        assert r1
+        assert r2
+        assert r3
+        assert r4
+        assert r5
+        assert r6
+        assert r7
+        assert r8
+        assert r9
+    }
+}
+
+test "bench: workloads produce expected values" {
+    assert (happy_propagate(1u64) ?? 0u64) == 3u64
+    assert (happy_propagate(0u64) ?? 99u64) == 99u64
+    let e: BenchError = BenchError.Numeric { code: 7u64 }
+    assert BenchError.message(e) == "numeric failure 7"
+    assert BenchError.code(e) == "BENCH-002"
+    let report: thrombin.Report = sample_report()
+    assert thrombin.Report.code(report) == "BENCH-001"
+    assert thrombin.Report.exit_code(report) == 1u8
+    assert thrombin.Report.render(report, thrombin.Handler.Compact).contains("BENCH-001 error:")
+    let snapshot: thrombin.Snapshot = thrombin.Report.snapshot(report)
+    assert thrombin.Snapshot.json(snapshot) == thrombin.Report.render(report, thrombin.Handler.Json)
 }

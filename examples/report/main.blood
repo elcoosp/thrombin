@@ -1,6 +1,63 @@
 /// Example: Report context and Group aggregation. Owned by lane E.
 namespace example.report
 
-pub fn main() -> u8 {
-    0u8
+@derive(thrombin.Error, Eq, std.Json)
+@thrombin.Error(url: "https://example.dev/errors/")
+pub enum JobError {
+    @thrombin.Error(error: "job {id} failed after {attempts} attempts", code: "JOB-001", help: "inspect the job log and retry")
+    Failed { id: str, attempts: u32 },
+
+    @thrombin.Error(error: "job {id} timed out", code: "JOB-002", help: "raise the deadline", retryable: true, backoff_ms: 250, max_attempts: 3)
+    TimedOut { id: str },
+}
+
+@derive(thrombin.Error, Eq, std.Json)
+@thrombin.Error(error: "cannot write `{key}`", code: "STORE-001", help: "check free disk space and permissions", severity: "critical")
+pub struct StoreError {
+    pub key: str,
+}
+
+priv fn write_block(text: str) -> bool needs { std.sys.Stdio } {
+    std.sys.Stdio.write_out("${text}\n") catch {
+        std.sys.IoError { .. } => return false,
+    }
+    true
+}
+
+priv fn downcast_line() -> str {
+    let probe: thrombin.Report = thrombin.Report.from<JobError>(JobError.Failed { id: "sync-42", attempts: 3u32 })
+    let is_job: bool = thrombin.Report.is<JobError>(probe)
+    let is_store: bool = thrombin.Report.is<StoreError>(probe)
+    let taken: Option<JobError> = thrombin.Report.take<JobError>(move probe)
+    match taken {
+        .Some(e) => "downcast: is<JobError>=${std.text.show(is_job)} is<StoreError>=${std.text.show(is_store)} take=Some(${std.text.show(e)})",
+        .None => "downcast: is<JobError>=${std.text.show(is_job)} is<StoreError>=${std.text.show(is_store)} take=None",
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    let r1a: thrombin.Report = thrombin.Report.from<JobError>(JobError.Failed { id: "sync-42", attempts: 3u32 })
+    let r1b: thrombin.Report = thrombin.Report.ctx(move r1a, "syncing workspace")
+    let r1: thrombin.Report = thrombin.Report.with(move r1b, "job", "sync-42")
+
+    let r2a: thrombin.Report = thrombin.Report.from<JobError>(JobError.TimedOut { id: "flush-7" })
+    let r2b: thrombin.Report = thrombin.Report.ctx_at(move r2a, thrombin.Site.at("examples/report/main.blood", 57u32, 9u32), "flushing cache")
+    let r2: thrombin.Report = thrombin.Report.note(move r2b, "a retry is scheduled")
+
+    let r3a: thrombin.Report = thrombin.Report.from<StoreError>(StoreError { key: "cache/index.bin" })
+    let r3: thrombin.Report = thrombin.Report.ctx(move r3a, "persisting cache index")
+
+    let group: thrombin.Group = thrombin.Group.new()
+    thrombin.Group.push(mut group, move r1)
+    thrombin.Group.push(mut group, move r2)
+    thrombin.Group.push(mut group, move r3)
+
+    let graphical: str = thrombin.Group.render(group, thrombin.Handler.Graphical)
+    let json: str = thrombin.Group.render(group, thrombin.Handler.Json)
+    let downcast: str = downcast_line()
+    let output: str = "== Group (Graphical) ==\n${graphical}\n\n== Group (Json) ==\n${json}\n\n== Downcast ==\n${downcast}"
+    if !write_block(output) {
+        return 1u8
+    }
+    thrombin.Group.exit_code(group)
 }
