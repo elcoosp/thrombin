@@ -73,7 +73,7 @@ parallel against the frozen skeleton.
 - [ ] **D3** `integrations/http.blood`: status mapping, JSON/text bodies.
 - [ ] **D4** `integrations/mcp.blood`: JSON-RPC error codes + envelope.
 - [ ] **D5** `integrations/github.blood`: workflow annotation escaping and formatting.
-- [ ] **D6** `integrations/backtrace.blood`: `Capture.from_env`, `ctx_with`, `bt`, `frames` (explicit frames and site ids only; no symbolicated stack in Blood 0.0.23).
+- [ ] **D6** `integrations/backtrace.blood`: `Capture.from_env`, `ctx_with`, `bt`, `frames` (explicit frames and site ids only; no symbolicated stack in Blood 0.0.25).
 - [ ] **D7** `cli/main.blood`: `thrombin explain CODE` over a built-in registry; `--list`; exit 2 on
   unknown code, 0 otherwise, 1 on usage.
 - [ ] **E1** `bench/`: happy path (? propagation), typed error construct (0 allocs), `Show`, `Report.from`,
@@ -83,7 +83,7 @@ parallel against the frozen skeleton.
 
 ### M3 — Scale-out
 
-- [ ] **B3** `Group`: push/merge/len/severity/exit_code/codes, deterministic render for all handlers.
+- [ ] **B3** `Group`: push/merge/len/severity/exit_code/codes (done in lane B), deterministic render for all handlers (lane C).
 - [ ] **B4** Retry hints surfaced on `Report.retry` and rendered (`retry:` line), plus
   `RetryHint.delay_ms` / `should_retry` tests.
 - [ ] **C5** `ExplainRegistry` + `Report.explain` (already in C4).

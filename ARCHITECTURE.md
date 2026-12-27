@@ -33,7 +33,7 @@ marked *frozen* cannot move without an ADR (`docs/decisions/ADR-NNN-*.md`).
 **Non-goals**
 
 - Replacing `fails { E }` or the Blood runtime's uncaught-failure handler. Thrombin is additive.
-- Runtime stack unwinding / symbolic backtraces. Blood 0.0.23 exposes site ids
+- Runtime stack unwinding / symbolic backtraces. Blood 0.0.25 exposes site ids
   (`std.dbg_site()`), not a symbolicated stack; backtrace support is explicit frames + opt-in sites.
 - A logging framework. `integrations/log.blood` adapts `Report` to `std.log`; it does not implement
   sinks, sampling, or exporters.
@@ -42,9 +42,9 @@ marked *frozen* cannot move without an ADR (`docs/decisions/ADR-NNN-*.md`).
 
 ---
 
-## 2. Ground truth (Blood 0.0.23)
+## 2. Ground truth (Blood 0.0.25)
 
-Verified against the pinned toolchain (`~/.blood/bin/blood`, 0.0.23) and existing Blood packages:
+Verified against the pinned toolchain (`~/.blood/bin/blood`, 0.0.25) and existing Blood packages:
 
 | Fact | Consequence for Thrombin |
 |---|---|
@@ -153,7 +153,7 @@ pub struct Site {
     pub col: u32 = 0u32,
 }
 
-pub fn Site.here() -> Site                         // unknown site (no location intrinsic in Blood 0.0.23)
+pub fn Site.here() -> Site                         // unknown site (no location intrinsic in Blood 0.0.25)
 pub fn Site.at(file: str, line: u32, col: u32) -> Site
 pub fn Site.is_known(s: Site) -> bool
 pub fn Site.render(s: Site) -> str
@@ -185,6 +185,9 @@ pub struct ErrorAttrs {
     pub backoff_ms: i64 = 0,
     pub max_attempts: i64 = 1,
     pub http: i64 = 500,
+    pub source: bool = false,
+    pub from: bool = false,
+    pub transparent: bool = false,
 }
 ```
 
@@ -219,9 +222,12 @@ pub fn T.url(x: T) -> str
 pub fn T.retry(x: T) -> thrombin.RetryHint
 pub fn T.http_status(x: T) -> u16
 pub fn T.causes(x: T) -> Vec<str>
-// one constructor per `@from` field when the variant/struct has only that field:
-pub fn T.from_<field>(cause: FieldType) -> T
 ```
+
+Blood 0.0.25's `@deriver(outputs)` only accepts statically named outputs (`{T}` / `{op}`), so
+per-field `from_<field>` constructors cannot be emitted. `@thrombin.Error(from: true)` is accepted
+and behaves as `@source`; callers construct the variant directly (`Invalid { key, reason }`) or go
+through `Report.from(reason)`. This is a documented v0.1 gap, not an API promise.
 
 `Show.show(x, mut s)` appends the rendered template to `s`; it never allocates a temporary message.
 `message(x)` is `std.text.show(x)` and is the same text.
@@ -484,7 +490,7 @@ pub fn Report.frames(r: Report) -> Vec<str>
   `THROMBIN_SITE` and `THROMBIN_BACKTRACE` (`"0"`/`"false"` off, anything else on, default: site on,
   backtrace off). `ctx_with` behaves like `ctx` and, when `backtrace` is on, appends the frame marker
   `"frame@<site-render>"` to `Report.frames`. `.bt(frame)` appends an explicit frame. Because Blood
-  0.0.23 has no symbolicated stack API, frames are explicit strings + recorded site ids.
+  0.0.25 has no symbolicated stack API, frames are explicit strings + recorded site ids.
 
 ---
 
@@ -496,27 +502,23 @@ pub fn Report.frames(r: Report) -> Vec<str>
 @derive(thrombin.Error, std.Json)
 @thrombin.Error(code: "CFG-000", url: "https://example.dev/errors/", severity: "error")
 pub enum ConfigError {
-    @error("config file {path} not found")
-    @code("CFG-001")
-    @help("run `app init` first")
+    @thrombin.Error(error: "config file {path} not found", code: "CFG-001", help: "run `app init` first")
     Missing { path: str },
 
-    @error("invalid value for {key}: {reason}")
-    @code("CFG-002")
-    @http(400)
+    @thrombin.Error(error: "invalid value for {key}: {reason}", code: "CFG-002", http: 400)
     Invalid {
         key: str,
-        @source
+        @thrombin.Error(source: true)
         reason: ParseError,
     },
 
-    @transparent
+    @thrombin.Error(transparent: true)
     Other {
-        @source
+        @thrombin.Error(source: true)
         cause: std.sys.IoError,
     },
 
-    // no @error: fallback "ConfigError.Unknown { detail: boot" }
+    // no message: fallback "ConfigError.Unknown { detail: boot }"
     Unknown { detail: str },
 }
 ```
@@ -529,14 +531,14 @@ Struct errors are single-message errors:
 pub struct Timeout { pub seconds: u64 }
 ```
 
-Type-level `@thrombin.Error(...)` keys: `error`, `code`, `help`, `url`, `severity`, `retryable`,
-`backoff_ms`, `max_attempts`, `http`. They set the defaults for all variants of an enum and the
-message for a struct. Variant/field attributes override: `@error("...")`, `@code("...")`,
-`@help("...")`, `@url("...")`, `@severity("...")`, `@http(n)`, `@retryable`, `@backoff_ms(n)`,
-`@max_attempts(n)`, `@transparent`.
+Blood attributes are always qualified: every variant/field annotation is `@thrombin.Error(...)` with
+named arguments (bare `@error` is not accepted by the compiler). Type-level keys: `error`, `code`,
+`help`, `url`, `severity`, `retryable`, `backoff_ms`, `max_attempts`, `http`. They set the defaults
+for all variants of an enum and the message for a struct. Variant/field keys override: `error`,
+`code`, `help`, `url`, `severity`, `http`, `retryable`, `backoff_ms`, `max_attempts`, `transparent`;
+a field key `source` marks the cause field (`from` is accepted as an alias).
 
-Field attributes: `@source` marks the cause field; `@from` implies `@source` and requests the
-`from_<field>` constructor. At most one `@source` field per struct/variant (`Refused` otherwise).
+At most one `@source` field per struct/variant (`Refused` otherwise).
 
 Unknown attribute keys on the variant/type are ignored for forwards compatibility, except malformed
 values (bad severity, negative backoff/http outside `0..=599`) which are refusals with the
@@ -695,7 +697,7 @@ order: collect per-index outcomes, then push in index order.
   path. No inherent impls exist in Blood.
 - **ADR-0004 — `@source` is texture, not magic.** Sources are identified by attribute, rendered via
   `Show`, and recursively chained when the schema statically shows `Diagnostic` for the field type.
-- **ADR-0005 — Explicit sites.** Blood 0.0.23 exposes `std.dbg_site()` only for immediate diagnostic
+- **ADR-0005 — Explicit sites.** Blood 0.0.25 exposes `std.dbg_site()` only for immediate diagnostic
   calls, so the library cannot capture caller coordinates inside `.ctx`. Sites are passed explicitly
   with `.ctx_at(Site.at(file, line, col), msg)`; `.ctx` leaves the site unknown and renderers omit
   missing coordinates. GitHub annotations degrade gracefully.
