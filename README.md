@@ -8,7 +8,7 @@
     <a href="https://github.com/elcoosp/thrombin/actions/workflows/ci.yml"><img src="https://github.com/elcoosp/thrombin/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"/></a>
     <a href="https://github.com/elcoosp/thrombin"><img src="https://cdn.jsdelivr.net/gh/elcoosp/thrombin@main/docs/badges/blood.svg" alt="Blood 0.0.25"/></a>
     <a href="https://github.com/elcoosp/thrombin"><img src="https://cdn.jsdelivr.net/gh/elcoosp/thrombin@main/docs/badges/tests.svg" alt="194 tests passing"/></a>
-    <a href="https://github.com/elcoosp/thrombin/blob/main/LICENSE"><img src="https://cdn.jsdelivr.net/gh/elcoosp/thrombin@main/docs/badges/license.svg" alt="MIT OR Apache-2.0 license"/></a>
+    <a href="https://github.com/elcoosp/thrombin#license"><img src="https://cdn.jsdelivr.net/gh/elcoosp/thrombin@main/docs/badges/license.svg" alt="MIT OR Apache-2.0 license"/></a>
   </p>
   <p>
     <a href="#quickstart">Quickstart</a> •

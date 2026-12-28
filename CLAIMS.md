@@ -16,4 +16,4 @@ Ratchet: a claim is never weakened to make a gate pass; counts only move up.
 | CI runs check, lint, tests and the fuzz gate | `.github/workflows/ci.yml`; GitHub Actions run on main | tested |
 | Release benchmarks are recorded with workload and machine | `README.md` Benchmarks; `bench/bench.blood`; `docs/hardening.md` (2026-12-27) | measured |
 | glotte CLI v0.3.0+ uses thrombin Snapshot diagnostics | glotte repo CLI tests (17/17); integration note from GLOT-1 | reported |
-| Licensed MIT OR Apache-2.0 | `LICENSE`, `LICENSE-MIT`, `LICENSE-APACHE`, README License | inspected |
+| Licensed MIT OR Apache-2.0 | `LICENSE-MIT`, `LICENSE-APACHE`, README License | inspected |
