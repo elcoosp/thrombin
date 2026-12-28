@@ -8,7 +8,7 @@
     <a href="https://github.com/elcoosp/thrombin/actions/workflows/ci.yml"><img src="https://github.com/elcoosp/thrombin/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"/></a>
     <a href="https://github.com/elcoosp/thrombin"><img src="https://cdn.jsdelivr.net/gh/elcoosp/thrombin@main/docs/badges/blood.svg" alt="Blood 0.0.25"/></a>
     <a href="https://github.com/elcoosp/thrombin"><img src="https://cdn.jsdelivr.net/gh/elcoosp/thrombin@main/docs/badges/tests.svg" alt="194 tests passing"/></a>
-    <a href="https://github.com/elcoosp/thrombin/blob/main/LICENSE"><img src="https://cdn.jsdelivr.net/gh/elcoosp/thrombin@main/docs/badges/license.svg" alt="MIT license"/></a>
+    <a href="https://github.com/elcoosp/thrombin/blob/main/LICENSE"><img src="https://cdn.jsdelivr.net/gh/elcoosp/thrombin@main/docs/badges/license.svg" alt="MIT OR Apache-2.0 license"/></a>
   </p>
   <p>
     <a href="#quickstart">Quickstart</a> •
@@ -270,7 +270,7 @@ sanitization and text clamping. `Report.snapshot(r)` exports a report, and
 ## Status and support
 
 > [!NOTE]
-> Pre-1.0 (v0.1). Tested on Blood 0.0.25 with `blood check` clean, `blood lint` at zero findings and 185 passing tests. The `thrombin` package declares `caps: []` and has no dependencies.
+> Pre-1.0 (v0.1). Tested on Blood 0.0.25 with `blood check` clean, `blood lint` at zero findings and 194 passing tests. The `thrombin` package declares `caps: []` and has no dependencies.
 
 Known limits, all upstream-blocked and documented in [ROADMAP.md](ROADMAP.md):
 
@@ -287,3 +287,14 @@ Questions and bug reports: [open an issue](https://github.com/elcoosp/thrombin/i
 - [docs/hardening.md](docs/hardening.md) — security threat model, mitigations and benchmark measurements.
 - [examples/](examples) — runnable config-error and multi-error examples.
 - [AGENTS.md](AGENTS.md) — contributor and agent protocol.
+- [STATUS.md](STATUS.md) — ratchet gate floors and verified state.
+- [CLAIMS.md](CLAIMS.md) — claims ledger with evidence pointers.
+
+## License
+
+Licensed under either of:
+
+- [Apache License, Version 2.0](LICENSE-APACHE)
+- [MIT license](LICENSE-MIT)
+
+at your option.
