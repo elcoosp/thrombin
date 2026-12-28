@@ -1,6 +1,6 @@
 # STATUS — thrombin
 
-milestone: v0.1.0 (pre-1.0)
+milestone: v0.2.0 (pre-1.0)
 toolchain: Blood 0.0.25 (`export PATH="$HOME/.blood/bin:$PATH"`)
 verified: local macOS arm64 (2026-12-28); CI workflow runs `blood check`, `blood lint`, `blood test`
 and the coag fuzz gate.
@@ -13,7 +13,7 @@ and the coag fuzz gate.
 | Lint | `blood lint` | 0 findings |
 | Tests | `blood test` | **194/194** |
 | Fuzz gate | `blood test -k 'gate G9'` | **5/5** |
-| Fuzz reference campaign | `blood run thrombin.fuzz.main` | **16,384 execs, 0 failures** |
+| Fuzz reference campaign | `blood run thrombin.fuzz.main` | **20,480 execs, 0 failures** |
 
 Reducing a test, skipping a gate, lowering a count or changing an assertion to make a gate pass is a
 regression. New tests and campaigns raise the floor; nothing lowers it.
@@ -30,7 +30,7 @@ regression. New tests and campaigns raise the floor; nothing lowers it.
   `Snapshot.render_with` let foreign diagnostics render through thrombin (gate G10).
 - **Integrations**: `std.log`, OpenTelemetry log records, HTTP status/body, JSON-RPC/MCP headers and
   GitHub annotations, plus the `thrombin.cli` explainer.
-- **Fuzzing**: four coag targets under `fuzz/`, pinned to coag `v0.1.0`, with a committed reference
+- **Fuzzing**: five coag targets under `fuzz/`, pinned to coag `v0.1.0`, with a committed reference
   ledger at `ledger/thrombin.jsonl`.
 - **Docs**: `ARCHITECTURE.md`, `ROADMAP.md`, `README.md` (usage, benchmarks, fuzzing, adopting),
   `docs/hardening.md`, `docs/CLAIMS.md` and this ratchet.

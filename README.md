@@ -6,7 +6,7 @@
   </p>
   <p>
     <a href="https://github.com/elcoosp/thrombin/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/elcoosp/thrombin/ci.yml?style=flat-square&label=ci" alt="CI status"/></a>
-    <a href="https://github.com/elcoosp/thrombin/releases/tag/v0.1.0"><img src="https://img.shields.io/badge/version-0.1.0-blue?style=flat-square" alt="Version 0.1.0"/></a>
+    <a href="https://github.com/elcoosp/thrombin/releases/tag/v0.2.0"><img src="https://img.shields.io/badge/version-0.2.0-blue?style=flat-square" alt="Version 0.2.0"/></a>
     <a href="LICENSE-MIT"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue?style=flat-square" alt="License: MIT OR Apache-2.0"/></a>
     <a href="workspace.blood"><img src="https://img.shields.io/badge/blood-0.0.25-B3122E?style=flat-square" alt="Blood toolchain 0.0.25"/></a>
     <a href="docs/STATUS.md"><img src="https://img.shields.io/badge/tests-194%20passing-brightgreen?style=flat-square" alt="194 tests passing"/></a>
@@ -171,7 +171,7 @@ The typed path stays allocation-free until display. The erasure boundary (`Repor
 
 The `fuzz/` workspace member dogfoods [coag](https://github.com/elcoosp/coag), Blood's fuzzing and property-campaign runner, against thrombin's public invariants. The `thrombin` library package stays at `caps: []` with zero dependencies; only `thrombin.fuzz` depends on coag, pinned to the GitHub tag `v0.1.0` in `fuzz/package.blood` and `package.lock`.
 
-Four coag targets run in parallel worker campaigns:
+Five coag targets run in parallel worker campaigns:
 
 | Target | Invariants checked |
 |---|---|
@@ -179,20 +179,21 @@ Four coag targets run in parallel worker campaigns:
 | `thrombin-render-invariants` | all four handlers are deterministic and non-empty; sanitize on with color off leaks no control bytes |
 | `thrombin-sanitize-clamp` | `sanitize_text` removes and is idempotent on hostile C0/C1/DEL input; `clamp_text` respects its byte ceiling and is idempotent |
 | `thrombin-group-aggregate` | group length, codes, max severity, merge counts and all four group renderers agree |
+| `thrombin-snapshot-json` | `Snapshot.json`, `Snapshot.json_with` and `Report.jsonrpc_string` emit JSON objects with no raw C0/DEL bytes |
 
-Run the light CI gate (4 targets × 256 executions each, 2 workers):
+Run the light CI gate (5 targets × 256 executions each, 2 workers):
 
 ```bash
 blood test -k 'gate G9'
 ```
 
-Run the full reference campaign (4 targets × 4096 executions each, 4 workers, writes the ledger):
+Run the full reference campaign (5 targets × 4096 executions each, 4 workers, writes the ledger):
 
 ```bash
 blood run thrombin.fuzz.main
 ```
 
-The committed reference run is in [ledger/thrombin.jsonl](ledger/thrombin.jsonl): 16,384 executions, 0 failures, every verdict `Sampled` (novel edges 18 / 14 / 10 / 9). The fuzz harness also surfaced a packaging bug upstream in coag (sub-packages declared `caps: []` so external consumers could not grant the capabilities their own code needed, [elcoosp/coag#2](https://github.com/elcoosp/coag/issues/2)), fixed upstream in v0.1.0. No thrombin invariant failed.
+The committed reference run is in [ledger/thrombin.jsonl](ledger/thrombin.jsonl): 20,480 executions, 0 failures, every verdict `Sampled` (novel edges 18 / 14 / 10 / 9 / 5). The fuzz harness also surfaced a packaging bug upstream in coag (sub-packages declared `caps: []` so external consumers could not grant the capabilities their own code needed, [elcoosp/coag#2](https://github.com/elcoosp/coag/issues/2)), fixed upstream in v0.1.0. No thrombin invariant failed.
 
 ## Adopting thrombin
 

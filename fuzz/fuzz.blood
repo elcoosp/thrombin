@@ -372,6 +372,87 @@ impl coag.campaign.Target for GroupAggregateTarget {
     }
 }
 
+
+priv fn has_c0_control(s: str) -> bool {
+    let n: u64 = s.len()
+    let i: u64 = 0u64
+    while i < n {
+        let b: u8 = std.text.byte(s, i)
+        if b < 32u8 || b == 127u8 {
+            return true
+        }
+        i = i + 1u64
+    }
+    false
+}
+
+priv fn draw_snapshot(mut tape: std.Tape) -> thrombin.Snapshot {
+    let key: str = draw_chunks(mut tape, 3u64)
+    let detail: str = draw_chunks(mut tape, 3u64)
+    let site_file: str = draw_chunks(mut tape, 1u64)
+    thrombin.Snapshot {
+        kind: "thrombin.FuzzSnapshot",
+        message: detail.clone(),
+        code: "FZ-900",
+        severity: thrombin.Severity.Error,
+        help: key.clone(),
+        url: "https://example.dev/fuzz/",
+        retry: thrombin.RetryHint.of(10u64, 2u32),
+        http_status: 500u16,
+        causes: [detail.clone()],
+        context: [thrombin.Frame {
+            message: detail.clone(),
+            site: thrombin.Site.at(site_file.clone(), 1u32, 1u32),
+            attachments: [thrombin.Attachment { key: key.clone(), value: detail.clone() }],
+            notes: [key],
+        }],
+        attachments: [thrombin.Attachment { key: "k", value: detail.clone() }],
+        notes: [detail],
+        payload: "{\"x\":1}",
+        site: thrombin.Site.at(site_file, 1u32, 1u32),
+        backtrace: ["frame"],
+    }
+}
+
+@derive(Copy)
+pub struct SnapshotJsonTarget {}
+
+impl coag.campaign.Target for SnapshotJsonTarget {
+    fn name() -> str { "thrombin-snapshot-json" }
+    fn run(mut tape: std.Tape, mut ctx: coag.campaign.Ctx) -> coag.campaign.Coverage {
+        let cap_choices: Vec<u64> = [0u64, 8u64, 32u64, 128u64]
+        let cap: u64 = cap_choices[tape.pick(cap_choices.len())]
+        let out: str = thrombin.Snapshot.json(draw_snapshot(mut tape))
+        let clipped: str = thrombin.Snapshot.json_with(draw_snapshot(mut tape), cap)
+        let err: FuzzError = FuzzError.Opaque { detail: draw_chunks(mut tape, 3u64) }
+        let id: str = draw_chunks(mut tape, 2u64)
+        let rpc: str = thrombin.Report.jsonrpc_string(thrombin.Report.from<FuzzError>(err), id)
+        let edges: Vec<coag.corpus.EdgeBucket> = [
+            edge(400u32 + cap.to_u32(), 1u8),
+            edge(410u32, if out.len() > clipped.len() { 1u8 } else { 2u8 }),
+        ]
+        if !out.starts_with("{") || !out.ends_with("}") {
+            return violation("snapshot-json-shape", "Snapshot.json did not produce a JSON object")
+        }
+        if has_c0_control(out) {
+            return violation("snapshot-json-control", "Snapshot.json leaked a raw control byte")
+        }
+        if !clipped.starts_with("{") || !clipped.ends_with("}") {
+            return violation("snapshot-json-clipped-shape", "Snapshot.json_with did not produce a JSON object")
+        }
+        if has_c0_control(clipped) {
+            return violation("snapshot-json-clipped-control", "Snapshot.json_with leaked a raw control byte")
+        }
+        if !rpc.starts_with("{\"jsonrpc\":\"2.0\"") {
+            return violation("jsonrpc-shape", "Report.jsonrpc_string did not produce an envelope")
+        }
+        if has_c0_control(rpc) {
+            return violation("jsonrpc-control", "Report.jsonrpc_string leaked a raw control byte")
+        }
+        coag.campaign.Coverage.hit(move edges)
+    }
+}
+
 pub fn run_campaigns(
     seed: u64,
     max_execs: u64,
@@ -424,6 +505,17 @@ pub fn run_campaigns(
         ledger: ledger.clone(),
     }
     runs.push(coag.campaign.run<GroupAggregateTarget>(o4)?)
+    let o5: coag.campaign.Options = coag.campaign.Options {
+        name: "thrombin-snapshot-json",
+        seed: seed ^ 0x4444u64,
+        workers: workers,
+        max_execs: max_execs,
+        stop_on_failure: true,
+        corpus: coag.corpus.Options { dir: corpus_root.concat("/snapshot-json"), max_entries: 2048u64 },
+        fitness: coag.fit.Schedule { mode: .Fast },
+        ledger: ledger.clone(),
+    }
+    runs.push(coag.campaign.run<SnapshotJsonTarget>(o5)?)
     runs
 }
 
