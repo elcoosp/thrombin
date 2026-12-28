@@ -29,16 +29,13 @@ jobs:
           blood test -k 'gate G9'
 
   halyard:
-    if: false
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
           fetch-tags: true
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Build halyard Blood branch
-        run: cargo install --git https://github.com/elcoosp/halyard --branch feat/blood-ecosystem halyard-cli
-      - name: Plan thrombin workspace
+      - name: Install halyard
+        run: curl -LsSf https://github.com/elcoosp/halyard/releases/latest/download/halyard-install.sh | sh
+      - name: Dogfood halyard plan
         run: halyard plan --format json > halyard-plan.json

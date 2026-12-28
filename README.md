@@ -8,7 +8,7 @@
     <a href="https://github.com/elcoosp/thrombin/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/elcoosp/thrombin/ci.yml?style=flat-square&label=ci" alt="CI status"/></a>
     <a href="https://github.com/elcoosp/thrombin/releases/tag/v0.2.0"><img src="https://img.shields.io/badge/version-0.2.0-blue?style=flat-square" alt="Version 0.2.0"/></a>
     <a href="LICENSE-MIT"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue?style=flat-square" alt="License: MIT OR Apache-2.0"/></a>
-    <a href="workspace.blood"><img src="https://img.shields.io/badge/blood-0.0.25-B3122E?style=flat-square" alt="Blood toolchain 0.0.25"/></a>
+    <a href="workspace.blood"><img src="https://img.shields.io/badge/blood-0.0.26-B3122E?style=flat-square" alt="Blood toolchain 0.0.26"/></a>
     <a href="docs/STATUS.md"><img src="https://img.shields.io/badge/tests-194%20passing-brightgreen?style=flat-square" alt="194 tests passing"/></a>
     <a href="docs/CLAIMS.md"><img src="https://img.shields.io/badge/unsafe-0-brightgreen?style=flat-square" alt="Zero unsafe"/></a>
     <a href="ROADMAP.md"><img src="https://img.shields.io/badge/gates-10%20passing-B3122E?style=flat-square" alt="10 gates passing"/></a>
@@ -28,7 +28,7 @@
 
 ## Quickstart
 
-Requires Blood 0.0.25 (`blood --version`). The repository is a Blood workspace; the `thrombin` library has no dependencies.
+Requires Blood 0.0.26 (`blood --version`). The repository is a Blood workspace; the `thrombin` library has no dependencies.
 
 ```bash
 git clone https://github.com/elcoosp/thrombin.git
@@ -169,7 +169,7 @@ The typed path stays allocation-free until display. The erasure boundary (`Repor
 
 ## Fuzzing
 
-The `fuzz/` workspace member dogfoods [coag](https://github.com/elcoosp/coag), Blood's fuzzing and property-campaign runner, against thrombin's public invariants. The `thrombin` library package stays at `caps: []` with zero dependencies; only `thrombin.fuzz` depends on coag, pinned to the GitHub tag `v0.1.0` in `fuzz/package.blood` and `package.lock`.
+The `fuzz/` workspace member dogfoods [coag](https://github.com/elcoosp/coag), Blood's fuzzing and property-campaign runner, against thrombin's public invariants. The `thrombin` library package stays at `caps: []` with zero dependencies; only `thrombin.fuzz` depends on coag, pinned to the GitHub tag `v0.1.1` in `fuzz/package.blood` and `package.lock`.
 
 Five coag targets run in parallel worker campaigns:
 
@@ -193,7 +193,7 @@ Run the full reference campaign (5 targets × 4096 executions each, 4 workers, w
 blood run thrombin.fuzz.main
 ```
 
-The committed reference run is in [ledger/thrombin.jsonl](ledger/thrombin.jsonl): 20,480 executions, 0 failures, every verdict `Sampled` (novel edges 18 / 14 / 10 / 9 / 5). The fuzz harness also surfaced a packaging bug upstream in coag (sub-packages declared `caps: []` so external consumers could not grant the capabilities their own code needed, [elcoosp/coag#2](https://github.com/elcoosp/coag/issues/2)), fixed upstream in v0.1.0. No thrombin invariant failed.
+The committed reference run is in [ledger/thrombin.jsonl](ledger/thrombin.jsonl): 20,480 executions, 0 failures, every verdict `Sampled` (novel edges 18 / 14 / 10 / 9 / 5). The fuzz harness also surfaced a packaging bug upstream in coag (sub-packages declared `caps: []` so external consumers could not grant the capabilities their own code needed, [elcoosp/coag#2](https://github.com/elcoosp/coag/issues/2)), fixed upstream in v0.1.1. No thrombin invariant failed.
 
 ## Adopting thrombin
 
@@ -259,11 +259,11 @@ Use `Snapshot.render` for the default options, or `Snapshot.render_with` to cont
 ## Status and support
 
 > [!NOTE]
-> Pre-1.0 (v0.1). Tested on Blood 0.0.25 with `blood check` clean, `blood lint` at zero findings and 194 passing tests. The `thrombin` package declares `caps: []` and has no dependencies.
+> Pre-1.0 (v0.1). Tested on Blood 0.0.26 with `blood check` clean, `blood lint` at zero findings and 194 passing tests. The `thrombin` package declares `caps: []` and has no dependencies.
 
 Known limits, all upstream-blocked and documented in [ROADMAP.md](ROADMAP.md):
 
-- `.ctx` cannot capture caller file:line yet: Blood 0.0.25 reports `@caller`/`std.Site` as `not_built_yet`. Use `.ctx_at(Site.at(file, line, col), ...)`.
+- `.ctx` cannot capture caller file:line yet: Blood 0.0.26 reports `@caller`/`std.Site` as `not_built_yet`. Use `.ctx_at(Site.at(file, line, col), ...)`.
 - Blood has no `dyn`/`Any`, so `Report` captures metadata and a JSON payload at creation rather than lazily.
 - Backtraces are explicit `Report.bt` frames, not symbolicated stacks.
 

@@ -5,7 +5,7 @@ Ratchet: a claim is never weakened to make a gate pass; counts only move up.
 
 | Claim | Where | Status |
 |---|---|---|
-| 194 tests pass on Blood 0.0.25 | `blood test` (2026-12-28) | tested |
+| 194 tests pass on Blood 0.0.26 | `blood test` (2026-12-28) | tested |
 | `blood check` is clean and `blood lint` has 0 findings | `blood check`, `blood lint` (2026-12-28) | tested |
 | The library package is pure: `caps: []`, no dependencies | `thrombin/package.blood`; `blood check` | inspected |
 | Four handlers render the same report (`Graphical`, `Compact`, `Json`, `Github`) | `thrombin/render.blood`, renderer tests | tested |
