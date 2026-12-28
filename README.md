@@ -1,14 +1,17 @@
 <div align="center">
-  <img src="https://cdn.jsdelivr.net/gh/elcoosp/thrombin@main/docs/logo.png?v=4231393f" alt="Thrombin Logo" width="300"/>
+  <img src="https://cdn.jsdelivr.net/gh/elcoosp/thrombin@main/docs/logo.png" alt="Thrombin Logo" width="300"/>
   <p>
-    <strong>Structured, typed error handling for the Blood language — derive once, render everywhere.</strong><br/>
-    Thrombin turns a plain Blood enum into a diagnostic error with codes, help, severity, retry hints and causal chains, and adds an erased <code>Report</code> with context for the places where listing every failure type is painful. Render the same error as a terminal report, a log line, JSON or GitHub annotations, with sanitization on by default.
+    <strong>Typed errors and diagnostics for Blood: derive once, render terminal, JSON, logs and CI.</strong><br/>
+    Thrombin turns a plain Blood enum into a structured diagnostic with codes, help, severity, retry hints and causal chains. An erased <code>Report</code> carries context through your APIs, then renders the same error as a terminal report, compact line, JSON or GitHub annotation with sanitization on by default.
   </p>
   <p>
-    <a href="https://github.com/elcoosp/thrombin/actions/workflows/ci.yml"><img src="https://github.com/elcoosp/thrombin/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"/></a>
-    <a href="https://github.com/elcoosp/thrombin"><img src="https://cdn.jsdelivr.net/gh/elcoosp/thrombin@main/docs/badges/blood.svg" alt="Blood 0.0.25"/></a>
-    <a href="https://github.com/elcoosp/thrombin"><img src="https://cdn.jsdelivr.net/gh/elcoosp/thrombin@main/docs/badges/tests.svg" alt="194 tests passing"/></a>
-    <a href="https://github.com/elcoosp/thrombin#license"><img src="https://cdn.jsdelivr.net/gh/elcoosp/thrombin@main/docs/badges/license.svg" alt="MIT OR Apache-2.0 license"/></a>
+    <a href="https://github.com/elcoosp/thrombin/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/elcoosp/thrombin/ci.yml?style=flat-square&label=ci" alt="CI status"/></a>
+    <a href="https://github.com/elcoosp/thrombin/releases/tag/v0.1.0"><img src="https://img.shields.io/badge/version-0.1.0-blue?style=flat-square" alt="Version 0.1.0"/></a>
+    <a href="LICENSE-MIT"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue?style=flat-square" alt="License: MIT OR Apache-2.0"/></a>
+    <a href="workspace.blood"><img src="https://img.shields.io/badge/blood-0.0.25-B3122E?style=flat-square" alt="Blood toolchain 0.0.25"/></a>
+    <a href="docs/STATUS.md"><img src="https://img.shields.io/badge/tests-194%20passing-brightgreen?style=flat-square" alt="194 tests passing"/></a>
+    <a href="docs/CLAIMS.md"><img src="https://img.shields.io/badge/unsafe-0-brightgreen?style=flat-square" alt="Zero unsafe"/></a>
+    <a href="ROADMAP.md"><img src="https://img.shields.io/badge/gates-10%20passing-B3122E?style=flat-square" alt="10 gates passing"/></a>
   </p>
   <p>
     <a href="#quickstart">Quickstart</a> •
@@ -25,7 +28,7 @@
 
 ## Quickstart
 
-Requires Blood 0.0.25 (`blood --version`). The repository is a Blood workspace with zero external dependencies.
+Requires Blood 0.0.25 (`blood --version`). The repository is a Blood workspace; the `thrombin` library has no dependencies.
 
 ```bash
 git clone https://github.com/elcoosp/thrombin.git
@@ -60,7 +63,7 @@ Run the whole suite with `blood check && blood lint && blood test` (194 tests).
 - **Four output shapes.** `Graphical`, `Compact`, `Json` and `Github` handlers, plus `Group` aggregation for multi-error workflows and exit codes derived from severity.
 - **Secure terminal output by default.** Control bytes (ANSI, C0, DEL, C1) are escaped in text handlers, GitHub annotation escaping covers `%`, commas, colons and newlines, metadata can be clamped with `max_text_bytes`, and `jsonrpc_string` safely encodes untrusted JSON-RPC ids.
 - **Ecosystem adapters.** `std.log`, OpenTelemetry log records, HTTP status/bodies, JSON-RPC/MCP envelopes, GitHub annotations and opt-in backtrace frames.
-- **Zero dependencies and no ambient authority.** `caps: []`, no FFI, no `unsafe`, no clock or environment reads inside the library; ~1.3 ns/op on the happy `?` path.
+- **Zero dependencies and no ambient authority.** `caps: []`, no FFI, no `unsafe`, no clock or environment reads inside the library.
 
 ## How it works
 
@@ -166,10 +169,7 @@ The typed path stays allocation-free until display. The erasure boundary (`Repor
 
 ## Fuzzing
 
-The `fuzz/` workspace member dogfoods [coag](https://github.com/elcoosp/coag), Blood's fuzzing and
-property-campaign runner, against thrombin's public invariants. The `thrombin` library package stays
-at `caps: []` with zero dependencies; only `thrombin.fuzz` depends on coag, pinned to the GitHub
-tag `v0.1.0` (peeled `e28edde633ad3c5d0a9d3be6935238d61d4732cf`) in `fuzz/package.blood` and `package.lock`.
+The `fuzz/` workspace member dogfoods [coag](https://github.com/elcoosp/coag), Blood's fuzzing and property-campaign runner, against thrombin's public invariants. The `thrombin` library package stays at `caps: []` with zero dependencies; only `thrombin.fuzz` depends on coag, pinned to the GitHub tag `v0.1.0` in `fuzz/package.blood` and `package.lock`.
 
 Four coag targets run in parallel worker campaigns:
 
@@ -192,18 +192,11 @@ Run the full reference campaign (4 targets × 4096 executions each, 4 workers, w
 blood run thrombin.fuzz.main
 ```
 
-The committed reference run is in [ledger/thrombin.jsonl](ledger/thrombin.jsonl): 16,384 executions,
-0 failures, every verdict `Sampled` (novel edges 18 / 14 / 10 / 9). The fuzz harness also surfaced a
-packaging bug upstream in coag (sub-packages declared `caps: []` so external consumers could not
-grant the capabilities their own code needed, [elcoosp/coag#2](https://github.com/elcoosp/coag/issues/2)),
-fixed upstream in v0.1.0. No thrombin invariant failed.
+The committed reference run is in [ledger/thrombin.jsonl](ledger/thrombin.jsonl): 16,384 executions, 0 failures, every verdict `Sampled` (novel edges 18 / 14 / 10 / 9). The fuzz harness also surfaced a packaging bug upstream in coag (sub-packages declared `caps: []` so external consumers could not grant the capabilities their own code needed, [elcoosp/coag#2](https://github.com/elcoosp/coag/issues/2)), fixed upstream in v0.1.0. No thrombin invariant failed.
 
 ## Adopting thrombin
 
-Thrombin can sit underneath another library's diagnostics without requiring that library to replace
-its own error model. Add it as a pinned GitHub dependency
-(`blood pkg add github:elcoosp/thrombin@<commit> --path thrombin --name thrombin`) or use the two
-integration forms below.
+Thrombin can sit underneath another library's diagnostics without requiring that library to replace its own error model. Add it as a pinned GitHub dependency (`blood pkg add github:elcoosp/thrombin@<commit> --path thrombin --name thrombin`) or use the two integration forms below.
 
 ### Typed error enums
 
@@ -224,14 +217,11 @@ let r: thrombin.Report = thrombin.Report.from<StoreError>(StoreError.RowMissing 
 let text: str = thrombin.Report.render(r, thrombin.Handler.Compact)
 ```
 
-Return `fails { thrombin.Report }` across the API, or convert at the boundary with
-`Report.from<T>(e)`.
+Return `fails { thrombin.Report }` across the API, or convert at the boundary with `Report.from<T>(e)`.
 
 ### Existing diagnostic models
 
-A library that already produces messages, codes, severities or source locations can build a neutral
-`Snapshot` and render it with thrombin, without deriving anything. `Snapshot.render` and
-`Snapshot.render_with` run the same four handlers, including sanitization and width options:
+A library that already produces messages, codes, severities or source locations can build a neutral `Snapshot` and render it with thrombin, without deriving anything. `Snapshot.render` and `Snapshot.render_with` run the same four handlers, including sanitization and width options:
 
 ```blood
 let snap: thrombin.Snapshot = thrombin.Snapshot {
@@ -263,9 +253,7 @@ let cli_text: str = thrombin.Snapshot.render_with(
 )
 ```
 
-Use `Snapshot.render` for the default options, or `Snapshot.render_with` to control color, width,
-sanitization and text clamping. `Report.snapshot(r)` exports a report, and
-`Report.from_snapshot(s)` rehydrates a snapshot for rendering.
+Use `Snapshot.render` for the default options, or `Snapshot.render_with` to control color, width, sanitization and text clamping. `Report.snapshot(r)` exports a report, and `Report.from_snapshot(s)` rehydrates a snapshot for rendering.
 
 ## Status and support
 
@@ -284,17 +272,8 @@ Questions and bug reports: [open an issue](https://github.com/elcoosp/thrombin/i
 
 - [ARCHITECTURE.md](ARCHITECTURE.md) — layers, frozen API, derive semantics, ADRs.
 - [ROADMAP.md](ROADMAP.md) — milestones, gates and known gaps.
+- [docs/STATUS.md](docs/STATUS.md) — ratchet gate floors and verified state.
+- [docs/CLAIMS.md](docs/CLAIMS.md) — claims ledger with evidence pointers.
 - [docs/hardening.md](docs/hardening.md) — security threat model, mitigations and benchmark measurements.
 - [examples/](examples) — runnable config-error and multi-error examples.
 - [AGENTS.md](AGENTS.md) — contributor and agent protocol.
-- [STATUS.md](STATUS.md) — ratchet gate floors and verified state.
-- [CLAIMS.md](CLAIMS.md) — claims ledger with evidence pointers.
-
-## License
-
-Licensed under either of:
-
-- [Apache License, Version 2.0](LICENSE-APACHE)
-- [MIT license](LICENSE-MIT)
-
-at your option.

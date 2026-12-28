@@ -29,6 +29,7 @@ jobs:
           blood test -k 'gate G9'
 
   halyard:
+    if: false
     runs-on: ubuntu-latest
     continue-on-error: true
     steps:

@@ -33,7 +33,7 @@ regression. New tests and campaigns raise the floor; nothing lowers it.
 - **Fuzzing**: four coag targets under `fuzz/`, pinned to coag `v0.1.0`, with a committed reference
   ledger at `ledger/thrombin.jsonl`.
 - **Docs**: `ARCHITECTURE.md`, `ROADMAP.md`, `README.md` (usage, benchmarks, fuzzing, adopting),
-  `docs/hardening.md`, `CLAIMS.md` and this ratchet.
+  `docs/hardening.md`, `docs/CLAIMS.md` and this ratchet.
 
 ## External adoption
 
