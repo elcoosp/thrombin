@@ -187,13 +187,13 @@ Run the light CI gate (5 targets × 256 executions each, 2 workers):
 blood test -k 'gate G9'
 ```
 
-Run the full reference campaign (5 targets × 4096 executions each, 4 workers, writes the ledger):
+Run the full reference campaign (5 targets × 8192 executions each, 4 workers, writes the ledger):
 
 ```bash
 blood run thrombin.fuzz.main
 ```
 
-The committed reference run is in [ledger/thrombin.jsonl](ledger/thrombin.jsonl): 20,480 executions, 0 failures, every verdict `Sampled` (novel edges 18 / 14 / 10 / 9 / 5). The fuzz harness also surfaced a packaging bug upstream in coag (sub-packages declared `caps: []` so external consumers could not grant the capabilities their own code needed, [elcoosp/coag#2](https://github.com/elcoosp/coag/issues/2)), fixed upstream in v0.1.1. No thrombin invariant failed.
+The committed reference run is in [ledger/thrombin.jsonl](ledger/thrombin.jsonl): 40,960 executions, 0 failures, every verdict `Sampled` (novel edges 18 / 14 / 10 / 9 / 5). The fuzz harness also surfaced a packaging bug upstream in coag (sub-packages declared `caps: []` so external consumers could not grant the capabilities their own code needed, [elcoosp/coag#2](https://github.com/elcoosp/coag/issues/2)), fixed upstream in v0.1.1. No thrombin invariant failed.
 
 ## Adopting thrombin
 

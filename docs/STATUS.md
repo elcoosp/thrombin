@@ -13,7 +13,7 @@ and the coag fuzz gate.
 | Lint | `blood lint` | 0 findings |
 | Tests | `blood test` | **194/194** |
 | Fuzz gate | `blood test -k 'gate G9'` | **5/5** |
-| Fuzz reference campaign | `blood run thrombin.fuzz.main` | **20,480 execs, 0 failures** |
+| Fuzz reference campaign | `blood run thrombin.fuzz.main` | **40,960 execs, 0 failures** |
 
 Reducing a test, skipping a gate, lowering a count or changing an assertion to make a gate pass is a
 regression. New tests and campaigns raise the floor; nothing lowers it.
