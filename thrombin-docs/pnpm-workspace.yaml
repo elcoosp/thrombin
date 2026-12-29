@@ -1,0 +1,2 @@
+patchedDependencies:
+  '@elcoosp/docs-toolkit@1.8.0': patches/@elcoosp__docs-toolkit@1.8.0.patch

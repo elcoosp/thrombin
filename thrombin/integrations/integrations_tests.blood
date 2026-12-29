@@ -508,3 +508,14 @@ test "gate G4: Report.bt stores hostile frames verbatim without panicking" {
     assert frames.len() == 1u64
     assert frames[0u64] == "f\"\n\x1b"
 }
+
+test "gate G4: Report.otel escapes hostile ids and message controls" {
+    let r: Report = Report.from_message("bad \x1b[31m message \n next")
+    let out: str = Report.otel(r, "trace\"\n\x1b\x00", "span\x7f")
+    assert out.starts_with("{\"severity_number\":")
+    assert out.ends_with("}")
+    assert out.contains("\\u001b") == true
+    assert out.contains("\x1b") == false
+    assert out.contains("\x00") == false
+    assert out.contains("\\u007f") == false
+}
