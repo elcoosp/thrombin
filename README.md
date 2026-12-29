@@ -146,8 +146,8 @@ More runnable examples: [examples/config](examples/config) and [examples/report]
 Measured on an Apple M4 Mac mini (`Mac16,10`), Blood 0.0.25, release build, 2026-12-27. Reproduce on a quiet host (load average < 8) with five samples:
 
 ```bash
-LOAD=$( (cat /proc/loadavg 2>/dev/null | awk '{print $1}') || (sysctl -n vm.loadavg | awk '{print $2}') )
-[ "$(awk -v l="$LOAD" 'BEGIN {print (l < 8) ? 1 : 0}')" = 1 ] || { echo "host not quiet: load $LOAD"; exit 1; }
+if [ -r /proc/loadavg ]; then LOAD=$(awk '{print $1}' /proc/loadavg); else LOAD=$(sysctl -n vm.loadavg | awk '{print $2}'); fi
+[ "$(awk -v l="$LOAD" 'BEGIN {print (l + 0 < 8) ? 1 : 0}')" = 1 ] || { echo "host not quiet: load $LOAD"; exit 1; }
 for sample in 1 2 3 4 5; do
   echo "--- sample $sample (load $LOAD) ---"
   blood test bench --release --show-output
