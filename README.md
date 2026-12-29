@@ -143,7 +143,7 @@ More runnable examples: [examples/config](examples/config) and [examples/report]
 
 ## Benchmarks
 
-Measured on an Apple M4 Mac mini (`Mac16,10`), Blood 0.0.25, release build, 2026-12-27. Reproduce on a quiet host (load average < 8) with five samples:
+Measured on an Apple M4 Mac mini (`Mac16,10`), Blood 0.0.26, release build, 2026-12-29; median of 5 samples, host load1 4.30→4.83. Reproduce on a quiet host (load average < 8) with five samples:
 
 ```bash
 if [ -r /proc/loadavg ]; then LOAD=$(awk '{print $1}' /proc/loadavg); else LOAD=$(sysctl -n vm.loadavg | awk '{print $2}'); fi
@@ -157,18 +157,18 @@ done
 | Workload | Iterations | ns/op |
 |---|---:|---:|
 | loop + `black_box` barrier (baseline) | 100,000 | 0.2 |
-| happy path: `fails` returns Ok, `?` propagation | 100,000 | 1.3 |
-| error construct: derived error, no formatting | 100,000 | 0.2 |
-| `Show`: `std.text.show(err)` | 100,000 | 23.7 |
-| `Report.from(err)` (metadata + JSON payload) | 100,000 | 59.9 |
-| `Report.ctx` frame push | 50,000 | 25.4 |
-| `Report.render` Graphical | 10,000 | 243.1 |
-| `Report.render` Compact | 10,000 | 141.7 |
-| `Report.render` Json | 10,000 | 317.7 |
-| `Snapshot.json` | 10,000 | 290.3 |
-| `sanitize_text` clean / hostile | 10,000 | 51.8 / 130.8 |
-| `clamp_text` (UTF-8, max 32) | 10,000 | 13.4 |
-| `Report.take` hit / miss | 5,000 | 36.7 / 27.5 |
+| happy path: `fails` returns Ok, `?` propagation | 100,000 | 1.2 |
+| error construct: derived error, no formatting | 100,000 | 0.3 |
+| `Show`: `std.text.show(err)` | 100,000 | 26.5 |
+| `Report.from(err)` (metadata + JSON payload) | 100,000 | 57.9 |
+| `Report.ctx` frame push | 50,000 | 23.0 |
+| `Report.render` Graphical | 10,000 | 232.1 |
+| `Report.render` Compact | 10,000 | 132.8 |
+| `Report.render` Json | 10,000 | 282.7 |
+| `Snapshot.json` | 10,000 | 297.2 |
+| `sanitize_text` clean / hostile | 10,000 | 57.7 / 133.3 |
+| `clamp_text` (UTF-8, max 32) | 10,000 | 14.6 |
+| `Report.take` hit / miss | 5,000 | 36.6 / 24.1 |
 
 The typed path stays allocation-free until display. The erasure boundary (`Report.from`) materialises metadata and the JSON payload once; renderers read the report directly without cloning it. Timings vary with machine load; the complete workload list and security threat table are in [docs/hardening.md](docs/hardening.md).
 
@@ -176,7 +176,7 @@ The typed path stays allocation-free until display. The erasure boundary (`Repor
 
 The `fuzz/` workspace member dogfoods [coag](https://github.com/elcoosp/coag), Blood's fuzzing and property-campaign runner, against thrombin's public invariants. The `thrombin` library package stays at `caps: []` with zero dependencies; only `thrombin.fuzz` depends on coag, pinned to the GitHub tag `v0.1.1` in `fuzz/package.blood` and `package.lock`.
 
-Five coag targets run in parallel worker campaigns:
+Six coag targets run in parallel worker campaigns:
 
 | Target | Invariants checked |
 |---|---|
@@ -185,20 +185,21 @@ Five coag targets run in parallel worker campaigns:
 | `thrombin-sanitize-clamp` | `sanitize_text` removes and is idempotent on hostile C0/C1/DEL input; `clamp_text` respects its byte ceiling and is idempotent |
 | `thrombin-group-aggregate` | group length, codes, max severity, merge counts and all four group renderers agree |
 | `thrombin-snapshot-json` | `Snapshot.json`, `Snapshot.json_with` and `Report.jsonrpc_string` emit JSON objects with no raw C0/DEL bytes |
+| `thrombin-github-annotations` | GitHub handler emits `::` annotations with sanitized values and no forbidden control bytes |
 
-Run the light CI gate (5 targets × 256 executions each, 2 workers):
+Run the light CI gate (6 targets × 256 executions each, 2 workers):
 
 ```bash
 blood test -k 'gate G9'
 ```
 
-Run the full reference campaign (5 targets × 8192 executions each, 4 workers, writes the ledger):
+Run the full reference campaign (6 targets × 8192 executions each, 4 workers, writes the ledger):
 
 ```bash
 blood run thrombin.fuzz.main
 ```
 
-The committed reference run is in [ledger/thrombin.jsonl](ledger/thrombin.jsonl): 40,960 executions, 0 failures, every verdict `Sampled` (novel edges 18 / 14 / 10 / 9 / 5). The fuzz harness also surfaced a packaging bug upstream in coag (sub-packages declared `caps: []` so external consumers could not grant the capabilities their own code needed, [elcoosp/coag#2](https://github.com/elcoosp/coag/issues/2)), fixed upstream in v0.1.1. No thrombin invariant failed.
+The committed reference run is in [ledger/thrombin.jsonl](ledger/thrombin.jsonl): 49,152 executions, 0 failures, every verdict `Sampled` (novel edges 18 / 13 / 10 / 9 / 5 / 4). The fuzz harness also surfaced a packaging bug upstream in coag (sub-packages declared `caps: []` so external consumers could not grant the capabilities their own code needed, [elcoosp/coag#2](https://github.com/elcoosp/coag/issues/2)), fixed upstream in v0.1.1. No thrombin invariant failed.
 
 ## Adopting thrombin
 

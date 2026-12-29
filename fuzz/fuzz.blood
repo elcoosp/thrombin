@@ -453,6 +453,42 @@ impl coag.campaign.Target for SnapshotJsonTarget {
     }
 }
 
+
+@derive(Copy)
+pub struct GitHubAnnotationTarget {}
+
+impl coag.campaign.Target for GitHubAnnotationTarget {
+    fn name() -> str { "thrombin-github-annotations" }
+    fn run(mut tape: std.Tape, mut ctx: coag.campaign.Ctx) -> coag.campaign.Coverage {
+        let key: str = draw_chunks(mut tape, 3u64)
+        let detail: str = draw_chunks(mut tape, 3u64)
+        let variant: u64 = tape.pick(3u64)
+        let err: FuzzError = if variant == 0u64 {
+            FuzzError.Missing { key: key }
+        } else if variant == 1u64 {
+            FuzzError.Bad { key: key, reason: InnerError.Range { col: tape.uint_span(0u64, 1000u64).to_u32() } }
+        } else {
+            FuzzError.Opaque { detail: detail.clone() }
+        }
+        let r0: thrombin.Report = thrombin.Report.from<FuzzError>(err)
+        let r1: thrombin.Report = thrombin.Report.ctx_at(move r0, thrombin.Site.at(detail.clone(), 4u32, 2u32), detail)
+        let r: thrombin.Report = thrombin.Report.note(move r1, "note with , : % and
+newline")
+        let out: str = thrombin.Report.render(r, thrombin.Handler.Github)
+        let edges: Vec<coag.corpus.EdgeBucket> = [
+            edge(430u32 + variant.to_u32(), 1u8),
+            edge(440u32, if out.len() > 32u64 { 1u8 } else { 2u8 }),
+        ]
+        if out.is_empty() || !out.starts_with("::") {
+            return violation("github-annotation-shape", "GitHub handler did not emit an annotation")
+        }
+        if has_forbidden_render_control(out) {
+            return violation("github-annotation-control", "GitHub annotation leaked a control byte")
+        }
+        coag.campaign.Coverage.hit(move edges)
+    }
+}
+
 pub fn run_campaigns(
     seed: u64,
     max_execs: u64,
@@ -516,6 +552,17 @@ pub fn run_campaigns(
         ledger: ledger.clone(),
     }
     runs.push(coag.campaign.run<SnapshotJsonTarget>(o5)?)
+    let o6: coag.campaign.Options = coag.campaign.Options {
+        name: "thrombin-github-annotations",
+        seed: seed ^ 0x5555u64,
+        workers: workers,
+        max_execs: max_execs,
+        stop_on_failure: true,
+        corpus: coag.corpus.Options { dir: corpus_root.concat("/github-annotations"), max_entries: 2048u64 },
+        fitness: coag.fit.Schedule { mode: .Fast },
+        ledger: ledger.clone(),
+    }
+    runs.push(coag.campaign.run<GitHubAnnotationTarget>(o6)?)
     runs
 }
 
