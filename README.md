@@ -1,3 +1,5 @@
+[![BloodPkg](https://bloodpkg.org/badge/elcoosp/thrombin.svg)](https://bloodpkg.org/pkg/elcoosp/thrombin/)
+
 <div align="center">
   <img src="https://cdn.jsdelivr.net/gh/elcoosp/thrombin@main/docs/logo.png" alt="Thrombin Logo" width="300"/>
   <p>
