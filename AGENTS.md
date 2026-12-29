@@ -57,3 +57,7 @@ blood show <sym> --docs   # signatures and docs
 - Your gate tests pass (`blood test -k 'gate G<n>'`).
 - `blood check` and `blood lint` clean in your worktree.
 - Commit on `lane/<letter>` and report: files touched, commands + results, gate facts, gaps.
+
+## Proof-first
+
+Every public invariant has a declared tier (T0–T4) and a target; gates must fail on zero work. Fuzz targets are counterexample search, not proof; rung reductions are ratcheted in `docs/STATUS.md` and `docs/CLAIMS.md`.
