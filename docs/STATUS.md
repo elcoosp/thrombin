@@ -1,8 +1,8 @@
 # STATUS — thrombin
 
 milestone: v0.2.0 (pre-1.0)
-toolchain: Blood 0.0.26 (`export PATH="$HOME/.blood/bin:$PATH"`)
-verified: local macOS arm64 (2026-12-28); CI workflow runs `blood check`, `blood lint`, `blood test`
+toolchain: Blood 0.0.28 (`export PATH="$HOME/.blood/bin:$PATH"`)
+verified: local macOS arm64 (2026-12-30); CI workflow runs `blood check`, `blood lint`, `blood test`
 and the coag fuzz gate.
 
 ## Gate (ratchet: these counts are floors, never lowered)
@@ -30,7 +30,7 @@ regression. New tests and campaigns raise the floor; nothing lowers it.
   `Snapshot.render_with` let foreign diagnostics render through thrombin (gate G10).
 - **Integrations**: `std.log`, OpenTelemetry log records, HTTP status/body, JSON-RPC/MCP headers and
   GitHub annotations, plus the `thrombin.cli` explainer.
-- **Fuzzing**: six coag targets under `fuzz/`, pinned to coag `v0.1.1`, with a committed reference
+- **Fuzzing**: six coag targets under `fuzz/`, pinned to coag `v0.2.1`, with a committed reference
   ledger at `ledger/thrombin.jsonl`.
 - **Docs**: `ARCHITECTURE.md`, `ROADMAP.md`, `README.md` (usage, benchmarks, fuzzing, adopting),
   `docs/hardening.md`, `docs/CLAIMS.md` and this ratchet.
@@ -43,6 +43,6 @@ regression. New tests and campaigns raise the floor; nothing lowers it.
 
 - Pre-1.0; `Report` captures metadata and JSON at the erasure boundary because Blood has no
   `dyn`/`Any`.
-- Site capture is explicit via `Site.at`; Blood 0.0.26 does not provide `@caller`.
+- Site capture is explicit via `Site.at`; Blood 0.0.28 does not provide `@caller`.
 - Backtraces are explicit frames, not symbolicated stacks.
 - The `halyard` CI job is read-only and non-blocking while the Blood branch builds on hosted runners.

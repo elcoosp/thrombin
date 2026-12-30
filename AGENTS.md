@@ -8,7 +8,7 @@ Read [ARCHITECTURE.md](ARCHITECTURE.md) first — §4 is the frozen API — then
 
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
-blood --version           # 0.0.26, pinned in workspace.blood
+blood --version           # 0.0.28, pinned in workspace.blood
 blood load .              # once per worktree
 blood check               # whole workspace
 blood lint                # zero findings
@@ -20,7 +20,7 @@ blood show <sym> --docs   # signatures and docs
 
 `blood test` exits 2 on zero matches — that is not a pass.
 
-## Language rules (Blood 0.0.26)
+## Language rules (Blood 0.0.28)
 
 - Blood only: no `.sh`, `.py`, `.rs`, no config formats other than `package.blood` / `workspace.blood`.
 - `pub` / `priv` on every item and field. No bare visibility.
