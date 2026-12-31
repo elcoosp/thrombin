@@ -1,6 +1,6 @@
 # STATUS — thrombin
 
-milestone: v0.2.0 (pre-1.0)
+milestone: v0.3.0 (pre-1.0)
 toolchain: Blood 0.0.28 (`export PATH="$HOME/.blood/bin:$PATH"`)
 verified: local macOS arm64 (2026-12-30); CI workflow runs `blood check`, `blood lint`, `blood test`
 and the coag fuzz gate.

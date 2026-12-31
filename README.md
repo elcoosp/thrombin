@@ -6,7 +6,7 @@
   </p>
   <p>
     <a href="https://github.com/elcoosp/thrombin/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/elcoosp/thrombin/ci.yml?style=flat-square&label=ci" alt="CI status"/></a>
-    <a href="https://github.com/elcoosp/thrombin/releases/tag/v0.2.0"><img src="https://img.shields.io/badge/version-0.2.0-blue?style=flat-square" alt="Version 0.2.0"/></a>
+    <a href="https://github.com/elcoosp/thrombin/releases/tag/v0.3.0"><img src="https://img.shields.io/badge/version-0.3.0-blue?style=flat-square" alt="Version 0.3.0"/></a>
     <a href="LICENSE-MIT"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue?style=flat-square" alt="License: MIT OR Apache-2.0"/></a>
     <a href="workspace.blood"><img src="https://img.shields.io/badge/blood-0.0.28-B3122E?style=flat-square" alt="Blood toolchain 0.0.28"/></a>
     <a href="docs/STATUS.md"><img src="https://img.shields.io/badge/tests-196%20passing-brightgreen?style=flat-square" alt="196 tests passing"/></a>

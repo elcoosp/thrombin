@@ -2,7 +2,7 @@
 /// downcast/context round-trip, renderer invariants, Group aggregation).
 Package {
     name: "thrombin.fuzz"
-    version: "0.2.0"
+    version: "0.3.0"
     caps: [.Clock, .Env, .Fs, .Scheduler, .Stdio]
     test_caps: [.Clock, .Env, .Fs, .Scheduler, .Stdio]
     deps: [
