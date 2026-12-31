@@ -279,6 +279,8 @@ Questions and bug reports: [open an issue](https://github.com/elcoosp/thrombin/i
 
 - [ARCHITECTURE.md](ARCHITECTURE.md) — layers, frozen API, derive semantics, ADRs.
 - [ROADMAP.md](ROADMAP.md) — milestones, gates and known gaps.
+- [inv.toml](inv.toml) — invariant registry with tiers and gate links.
+- [docs/PROOF_HOLES.md](docs/PROOF_HOLES.md) — proof escapes, accepted risks and upstream blockers.
 - [docs/STATUS.md](docs/STATUS.md) — ratchet gate floors and verified state.
 - [docs/CLAIMS.md](docs/CLAIMS.md) — claims ledger with evidence pointers.
 - [docs/hardening.md](docs/hardening.md) — security threat model, mitigations and benchmark measurements.

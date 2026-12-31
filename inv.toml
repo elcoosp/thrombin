@@ -1,0 +1,121 @@
+# Thrombin invariant registry — proof-first doctrine.
+# Tier ladder: T0 construction/compiler, T1 contracts, T2 bounded/exhaustive,
+# T3 kernel proofs, T4 justified residue (fuzz/conformance/physical timing).
+# Ratchet: tier only lowers; every public invariant has one tier and one target.
+
+[[inv]]
+id = "THR-01"
+statement = "The library package requires no ambient authority: `caps: []` and no dependencies."
+tier = "T0"
+target = "T0"
+mechanism = "`thrombin/package.blood` declares `caps: []`; `blood check` refuses any capability use."
+artifact = "thrombin/package.blood"
+gate = "G0"
+status = "enforced"
+
+[[inv]]
+id = "THR-02"
+statement = "Derived diagnostics are total: every enum/struct variant produces a non-empty message, stable code and severity."
+tier = "T1"
+target = "T0"
+mechanism = "`@derive(thrombin.Error)` compile-time derivation with fallbacks; `thrombin/derive_tests.blood`."
+artifact = "thrombin/derive.blood"
+gate = "G1"
+status = "enforced"
+
+[[inv]]
+id = "THR-03"
+statement = "A Report preserves code, severity, help, context count, attachment count and note count through `ctx`, `with`, `note` and `when`."
+tier = "T4"
+target = "T2"
+mechanism = "coag target `thrombin-report-roundtrip`; `thrombin/report_tests.blood`."
+artifact = "fuzz/fuzz.blood"
+gate = "G9"
+status = "enforced"
+justification = "Blood 0.0.25 has no computable exhaustive model for arbitrary dynamic strings; targeted fuzz plus regression tests cover the mutation surface."
+
+[[inv]]
+id = "THR-04"
+statement = "Report downcast is exact: `Report.take<T>` returns the original derived error after context operations, or None on mismatch."
+tier = "T4"
+target = "T2"
+mechanism = "coag target `thrombin-report-roundtrip`; `thrombin/report_tests.blood`."
+artifact = "fuzz/fuzz.blood"
+gate = "G9"
+status = "enforced"
+justification = "The erased JSON payload is dynamic data; fuzz and regression cases are the available executable check."
+
+[[inv]]
+id = "THR-05"
+statement = "All four handlers are deterministic and non-empty; with sanitize on and color off, no forbidden control byte leaks."
+tier = "T4"
+target = "T2"
+mechanism = "coag target `thrombin-render-invariants`; adversarial gate G8."
+artifact = "fuzz/fuzz.blood"
+gate = "G8"
+status = "enforced"
+justification = "Output safety depends on arbitrary untrusted strings; targeted fuzz plus the adversarial corpus covers the live byte surface."
+
+[[inv]]
+id = "THR-06"
+statement = "`sanitize_text` removes C0/DEL/C1 controls and is idempotent; `clamp_text` respects its byte ceiling and is idempotent."
+tier = "T4"
+target = "T2"
+mechanism = "coag target `thrombin-sanitize-clamp`; gate G8 adversarial tests."
+artifact = "fuzz/fuzz.blood"
+gate = "G9"
+status = "enforced"
+justification = "UTF-8 strings and arbitrary control mixes are open input domains; fuzz is the counterexample search instrument."
+
+[[inv]]
+id = "THR-07"
+statement = "Group length, codes, maximum severity, merge counts and all four renderers agree with the pushed reports."
+tier = "T4"
+target = "T2"
+mechanism = "coag target `thrombin-group-aggregate`; `thrombin/group_tests.blood`."
+artifact = "fuzz/fuzz.blood"
+gate = "G9"
+status = "enforced"
+justification = "Group content is dynamically composed; the bounded aggregation relation is checked by fuzz and regression tests."
+
+[[inv]]
+id = "THR-08"
+statement = "`Snapshot.json`, `Snapshot.json_with` and `Report.jsonrpc_string` emit JSON objects without raw C0/DEL bytes."
+tier = "T4"
+target = "T2"
+mechanism = "coag target `thrombin-snapshot-json`; gate G8 adversarial JSON tests."
+artifact = "fuzz/fuzz.blood"
+gate = "G9"
+status = "enforced"
+justification = "Escaping must hold over arbitrary attacker-controlled strings; fuzz is the appropriate bounded counterexample search."
+
+[[inv]]
+id = "THR-09"
+statement = "GitHub annotations start with `::`, escape property delimiters and leak no forbidden control bytes."
+tier = "T4"
+target = "T2"
+mechanism = "coag target `thrombin-github-annotations`; adversarial gate G8."
+artifact = "fuzz/fuzz.blood"
+gate = "G9"
+status = "enforced"
+justification = "Annotation escaping runs over untrusted labels and messages; fuzzing plus the adversarial corpus is the live executable proof."
+
+[[inv]]
+id = "THR-10"
+statement = "Foreign diagnostics can be rehydrated from a Snapshot and rendered through every handler, preserving top-level site and context."
+tier = "T1"
+target = "T0"
+mechanism = "`Report.from_snapshot`, `Snapshot.render`, `Snapshot.render_with`; gate G10."
+artifact = "thrombin/adopt_tests.blood"
+gate = "G10"
+status = "enforced"
+
+[[inv]]
+id = "THR-11"
+statement = "OTel and JSON-RPC envelopes escape hostile ids and message controls without leaking raw control bytes."
+tier = "T1"
+target = "T2"
+mechanism = "`Report.otel`, `Report.jsonrpc_string`; gate G4 escaping tests."
+artifact = "thrombin/integrations/integrations_tests.blood"
+gate = "G4"
+status = "enforced"
