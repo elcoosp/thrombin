@@ -102,3 +102,14 @@ test "gate G9: campaigns emit one ledger line per target" {
         }
     }
 }
+
+test "gate G11: invariant registry and proof-hole ledger are present" {
+    provide { std.sys.Host } {
+        let inv: str = std.sys.Fs.read_text("inv.toml")?
+        assert inv.contains("[[inv]]")
+        assert inv.contains("THR-01")
+        assert inv.contains("THR-11")
+        let holes: str = std.sys.Fs.read_text("docs/PROOF_HOLES.md")?
+        assert holes.len() > 0u64
+    }
+}
