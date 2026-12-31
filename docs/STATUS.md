@@ -13,7 +13,7 @@ and the coag fuzz gate.
 | Lint | `blood lint` | 0 findings |
 | Tests | `blood test` | **196/196** |
 | Fuzz gate | `blood test -k 'gate G9'` | **5/5** |
-| Fuzz reference campaign | `blood run thrombin.fuzz.main` | **57,344 execs, 0 failures** |
+| Fuzz reference campaign | `blood run thrombin.fuzz.main` | **65,536 execs, 0 failures** |
 
 Reducing a test, skipping a gate, lowering a count or changing an assertion to make a gate pass is a
 regression. New tests and campaigns raise the floor; nothing lowers it.
@@ -30,7 +30,7 @@ regression. New tests and campaigns raise the floor; nothing lowers it.
   `Snapshot.render_with` let foreign diagnostics render through thrombin (gate G10).
 - **Integrations**: `std.log`, OpenTelemetry log records, HTTP status/body, JSON-RPC/MCP headers and
   GitHub annotations, plus the `thrombin.cli` explainer.
-- **Fuzzing**: seven coag targets under `fuzz/`, pinned to coag `v0.2.1`, with a committed reference
+- **Fuzzing**: eight coag targets under `fuzz/`, pinned to coag `v0.2.1`, with a committed reference
   ledger at `ledger/thrombin.jsonl`.
 - **Docs**: `ARCHITECTURE.md`, `ROADMAP.md`, `README.md` (usage, benchmarks, fuzzing, adopting),
   `docs/hardening.md`, `docs/CLAIMS.md` and this ratchet.

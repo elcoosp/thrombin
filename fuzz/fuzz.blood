@@ -530,6 +530,39 @@ impl coag.campaign.Target for SnapshotAdapterTarget {
     }
 }
 
+
+@derive(Copy)
+pub struct OtelEnvelopeTarget {}
+
+impl coag.campaign.Target for OtelEnvelopeTarget {
+    fn name() -> str { "thrombin-otel-envelope" }
+    fn run(mut tape: std.Tape, mut ctx: coag.campaign.Ctx) -> coag.campaign.Coverage {
+        let key: str = draw_chunks(mut tape, 3u64)
+        let detail: str = draw_chunks(mut tape, 3u64)
+        let err: FuzzError = FuzzError.Opaque { detail: detail.clone() }
+        let r: thrombin.Report = thrombin.Report.from<FuzzError>(err)
+        let otel: str = thrombin.Report.otel(r, key, detail)
+        let rpc: str = thrombin.Report.jsonrpc_string(r, key)
+        let edges: Vec<coag.corpus.EdgeBucket> = [
+            edge(480u32, if otel.len() > 128u64 { 1u8 } else { 2u8 }),
+            edge(490u32, if rpc.len() > 128u64 { 1u8 } else { 2u8 }),
+        ]
+        if !otel.starts_with("{\"severity_number\"") || !otel.ends_with("}") {
+            return violation("otel-shape", "Report.otel did not produce a JSON object")
+        }
+        if has_c0_control(otel) {
+            return violation("otel-control", "Report.otel leaked a raw C0/DEL byte")
+        }
+        if !rpc.starts_with("{\"jsonrpc\":\"2.0\"") {
+            return violation("rpc-shape", "Report.jsonrpc_string did not produce an envelope")
+        }
+        if has_c0_control(rpc) {
+            return violation("rpc-control", "Report.jsonrpc_string leaked a raw C0/DEL byte")
+        }
+        coag.campaign.Coverage.hit(move edges)
+    }
+}
+
 pub fn run_campaigns(
     seed: u64,
     max_execs: u64,
@@ -615,6 +648,17 @@ pub fn run_campaigns(
         ledger: ledger.clone(),
     }
     runs.push(coag.campaign.run<SnapshotAdapterTarget>(o7)?)
+    let o8: coag.campaign.Options = coag.campaign.Options {
+        name: "thrombin-otel-envelope",
+        seed: seed ^ 0x7777u64,
+        workers: workers,
+        max_execs: max_execs,
+        stop_on_failure: true,
+        corpus: coag.corpus.Options { dir: corpus_root.concat("/otel-envelope"), max_entries: 2048u64 },
+        fitness: coag.fit.Schedule { mode: .Fast },
+        ledger: ledger.clone(),
+    }
+    runs.push(coag.campaign.run<OtelEnvelopeTarget>(o8)?)
     runs
 }
 

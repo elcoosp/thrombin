@@ -176,7 +176,7 @@ The typed path stays allocation-free until display. The erasure boundary (`Repor
 
 The `fuzz/` workspace member dogfoods [coag](https://github.com/elcoosp/coag), Blood's fuzzing and property-campaign runner, against thrombin's public invariants. The `thrombin` library package stays at `caps: []` with zero dependencies; only `thrombin.fuzz` depends on coag, pinned to the GitHub tag `v0.2.1` in `fuzz/package.blood` and `package.lock`.
 
-Seven coag targets run in parallel worker campaigns:
+Eight coag targets run in parallel worker campaigns:
 
 | Target | Invariants checked |
 |---|---|
@@ -187,20 +187,21 @@ Seven coag targets run in parallel worker campaigns:
 | `thrombin-snapshot-json` | `Snapshot.json`, `Snapshot.json_with` and `Report.jsonrpc_string` emit JSON objects with no raw C0/DEL bytes |
 | `thrombin-github-annotations` | GitHub handler emits `::` annotations with sanitized values and no forbidden control bytes |
 | `thrombin-snapshot-adapter` | Snapshot rehydration preserves code/kind/context and renders deterministically across handlers without control leakage |
+| `thrombin-otel-envelope` | OTel and JSON-RPC envelopes stay valid JSON objects with no raw C0/DEL control bytes |
 
-Run the light CI gate (7 targets × 256 executions each, 2 workers):
+Run the light CI gate (8 targets × 256 executions each, 2 workers):
 
 ```bash
 blood test -k 'gate G9'
 ```
 
-Run the full reference campaign (7 targets × 8192 executions each, 4 workers, writes the ledger):
+Run the full reference campaign (8 targets × 8192 executions each, 4 workers, writes the ledger):
 
 ```bash
 blood run thrombin.fuzz.main
 ```
 
-The committed reference run is in [ledger/thrombin.jsonl](ledger/thrombin.jsonl): 57,344 executions, 0 failures, every verdict `Sampled` (novel edges 18 / 13 / 10 / 9 / 5 / 4 / 2). The fuzz harness also surfaced a packaging bug upstream in coag (sub-packages declared `caps: []` so external consumers could not grant the capabilities their own code needed, [elcoosp/coag#2](https://github.com/elcoosp/coag/issues/2)), fixed upstream in v0.2.1. No thrombin invariant failed.
+The committed reference run is in [ledger/thrombin.jsonl](ledger/thrombin.jsonl): 65,536 executions, 0 failures, every verdict `Sampled` (novel edges 18 / 13 / 10 / 9 / 5 / 4 / 2 / 2). The fuzz harness also surfaced a packaging bug upstream in coag (sub-packages declared `caps: []` so external consumers could not grant the capabilities their own code needed, [elcoosp/coag#2](https://github.com/elcoosp/coag/issues/2)), fixed upstream in v0.2.1. No thrombin invariant failed.
 
 ## Adopting thrombin
 
