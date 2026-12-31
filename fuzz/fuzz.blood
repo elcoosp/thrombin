@@ -489,6 +489,47 @@ newline")
     }
 }
 
+
+@derive(Copy)
+pub struct SnapshotAdapterTarget {}
+
+impl coag.campaign.Target for SnapshotAdapterTarget {
+    fn name() -> str { "thrombin-snapshot-adapter" }
+    fn run(mut tape: std.Tape, mut ctx: coag.campaign.Ctx) -> coag.campaign.Coverage {
+        let s: thrombin.Snapshot = draw_snapshot(mut tape)
+        let r: thrombin.Report = thrombin.Report.from_snapshot(s)
+        let g1: str = thrombin.Report.render(r, thrombin.Handler.Graphical)
+        let g2: str = thrombin.Report.render(r, thrombin.Handler.Graphical)
+        let c1: str = thrombin.Report.render(r, thrombin.Handler.Compact)
+        let j1: str = thrombin.Report.render(r, thrombin.Handler.Json)
+        let h1: str = thrombin.Report.render(r, thrombin.Handler.Github)
+        let via_snap: str = thrombin.Snapshot.render(draw_snapshot(mut tape), thrombin.Handler.Compact)
+        let edges: Vec<coag.corpus.EdgeBucket> = [
+            edge(460u32 + thrombin.Report.context(r).len().to_u32(), 1u8),
+            edge(470u32, if thrombin.Report.site(r).file.len() > 0u64 { 1u8 } else { 2u8 }),
+        ]
+        if thrombin.Report.code(r) != "FZ-900" {
+            return violation("snapshot-adapter-code", "Snapshot rehydration lost its code")
+        }
+        if thrombin.Report.kind(r) != "thrombin.FuzzSnapshot" {
+            return violation("snapshot-adapter-kind", "Snapshot rehydration lost its kind")
+        }
+        if thrombin.Report.context(r).len() != 1u64 {
+            return violation("snapshot-adapter-context", "Snapshot rehydration lost context frames")
+        }
+        if g1 != g2 || g1.is_empty() || c1.is_empty() || j1.is_empty() || h1.is_empty() {
+            return violation("snapshot-adapter-render", "Snapshot adapter render was non-deterministic or empty")
+        }
+        if via_snap.is_empty() {
+            return violation("snapshot-adapter-render", "Snapshot.render returned empty")
+        }
+        if has_forbidden_render_control(g1) || has_forbidden_render_control(c1) || has_c0_render_control(j1) || has_forbidden_render_control(h1) {
+            return violation("snapshot-adapter-control", "Snapshot adapter render leaked a control byte")
+        }
+        coag.campaign.Coverage.hit(move edges)
+    }
+}
+
 pub fn run_campaigns(
     seed: u64,
     max_execs: u64,
@@ -563,6 +604,17 @@ pub fn run_campaigns(
         ledger: ledger.clone(),
     }
     runs.push(coag.campaign.run<GitHubAnnotationTarget>(o6)?)
+    let o7: coag.campaign.Options = coag.campaign.Options {
+        name: "thrombin-snapshot-adapter",
+        seed: seed ^ 0x6666u64,
+        workers: workers,
+        max_execs: max_execs,
+        stop_on_failure: true,
+        corpus: coag.corpus.Options { dir: corpus_root.concat("/snapshot-adapter"), max_entries: 2048u64 },
+        fitness: coag.fit.Schedule { mode: .Fast },
+        ledger: ledger.clone(),
+    }
+    runs.push(coag.campaign.run<SnapshotAdapterTarget>(o7)?)
     runs
 }
 

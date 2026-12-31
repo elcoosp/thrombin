@@ -58,7 +58,7 @@ test "gate G9: coag campaigns over thrombin invariants find no failures" {
                         "/fuzz-corpus",
                         "/ledger.jsonl",
                     )?
-                    assert runs.len() == 6u64
+                    assert runs.len() == 7u64
                     let summary: str = ""
                     let i: u64 = 0u64
                     while i < runs.len() {
@@ -90,13 +90,14 @@ test "gate G9: campaigns emit one ledger line per target" {
                         "/fuzz-corpus-2",
                         "/ledger.jsonl",
                     )?
-                    assert runs.len() == 6u64
+                    assert runs.len() == 7u64
                     let text: str = std.sys.Fs.read_text("/ledger.jsonl")?
                     assert text.len() > 0u64
                     assert text.contains("thrombin-report-roundtrip") == true
                     assert text.contains("thrombin-group-aggregate") == true
                     assert text.contains("thrombin-snapshot-json") == true
                     assert text.contains("thrombin-github-annotations") == true
+                    assert text.contains("thrombin-snapshot-adapter") == true
                 }
             }
         }
