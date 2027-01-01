@@ -115,3 +115,14 @@ test "gate G11: invariant registry and proof-hole ledger are present" {
         assert holes.len() > 0u64
     }
 }
+
+test "gate G12: toolchain pins agree across workspace, README and STATUS" {
+    provide { std.sys.Host } {
+        let ws: str = std.sys.Fs.read_text("workspace.blood")?
+        assert ws.contains("toolchain: \"0.0.29\"")
+        let readme: str = std.sys.Fs.read_text("README.md")?
+        assert readme.contains("blood-0.0.29-B3122E")
+        let status: str = std.sys.Fs.read_text("docs/STATUS.md")?
+        assert status.contains("Blood 0.0.29")
+    }
+}
