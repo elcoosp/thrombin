@@ -12,7 +12,7 @@ Ratchet: a claim is never weakened to make a gate pass; counts only move up.
 | Untrusted text is sanitized and clamped by default | `sanitize_text`, `clamp_text`, `RenderOptions`; adversarial gate G8 | tested |
 | Reports preserve typed downcast through context/attachments/notes | report tests; coag target `thrombin-report-roundtrip` | tested |
 | Neutral snapshots can be rehydrated and rendered for foreign diagnostics | `Report.from_snapshot`, `Snapshot.render`, `Snapshot.render_with`; gate G10 | tested |
-| Eight coag targets run clean over 65,536 executions | `ledger/thrombin.jsonl`; `blood run thrombin.fuzz.main` (2026-12-31) | tested |
+| Eight coag targets run clean over 131,072 executions | `ledger/thrombin.jsonl`; `blood run thrombin.fuzz.main` (2026-12-31) | tested |
 | CI runs check, lint, tests and the fuzz gate | `.github/workflows/ci.yml`; GitHub Actions run on main | tested |
 | Release benchmarks are recorded with workload and machine | `README.md` Benchmarks; `bench/bench.blood`; `docs/hardening.md` (2026-12-29) | measured |
 | glotte CLI v0.3.0+ uses thrombin Snapshot diagnostics | glotte repo CLI tests (17/17); integration note from GLOT-1 | reported |

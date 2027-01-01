@@ -129,4 +129,4 @@ Audited parsers, decoders, and size limits after the 0.0.29 migration:
 | OTel / JSON-RPC envelopes | hostile ids/messages escaped, valid JSON object shape | gate G4; coag `thrombin-otel-envelope` |
 | Library authority boundary | `caps: []`, no FFI, no `unsafe` | `blood check`; `thrombin/package.blood` |
 
-All eight coag targets completed the 65,536-execution reference soak with zero failures on Blood 0.0.29.
+All eight coag targets completed the 131,072-execution reference soak with zero failures on Blood 0.0.29.

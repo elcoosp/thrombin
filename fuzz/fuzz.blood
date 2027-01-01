@@ -666,7 +666,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Stdi
     provide { std.tasks.Tasks = std.tasks.PoolTasks } {
         let runs: Vec<coag.campaign.Run> = thrombin.fuzz.run_campaigns(
             0x7A0B_1E5Cu64,
-            8192u64,
+            16384u64,
             4u64,
             ".coag/thrombin-corpus",
             "ledger/thrombin.jsonl",
