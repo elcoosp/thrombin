@@ -1,7 +1,7 @@
 # STATUS — thrombin
 
 milestone: v0.3.1 (pre-1.0)
-toolchain: Blood 0.0.29 (`export PATH="$HOME/.blood/bin:$PATH"`)
+toolchain: Blood 0.0.30 (`export PATH="$HOME/.blood/bin:$PATH"`)
 verified: local macOS arm64 (2026-12-30); CI workflow runs `blood check`, `blood lint`, `blood test`
 and the coag fuzz gate.
 
@@ -43,6 +43,6 @@ regression. New tests and campaigns raise the floor; nothing lowers it.
 
 - Pre-1.0; `Report` captures metadata and JSON at the erasure boundary because Blood has no
   `dyn`/`Any`.
-- Site capture is explicit via `Site.at`; Blood 0.0.29 does not provide `@caller`.
+- Site capture is explicit via `Site.at`; Blood 0.0.30 does not provide `@caller`.
 - Backtraces are explicit frames, not symbolicated stacks.
 - The `halyard` CI job is read-only and non-blocking while the Blood branch builds on hosted runners.

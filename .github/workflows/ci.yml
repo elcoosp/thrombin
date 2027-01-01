@@ -10,10 +10,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install Blood 0.0.29
+      - name: Install Blood 0.0.30
         run: |
-          curl -fsSLO https://github.com/anomalyco/blood/raw/v0.0.29/tools/install/install.sh
-          sh install.sh --version 0.0.29
+          curl -fsSLO https://github.com/anomalyco/blood/raw/v0.0.30/tools/install/install.sh
+          sh install.sh --version 0.0.30
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
       - name: Fetch pinned GitHub dependencies
         run: |
