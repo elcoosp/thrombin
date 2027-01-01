@@ -430,3 +430,26 @@ test "bench: workloads produce expected values" {
     assert thrombin.clamp_text(clamp_message(), 32u64).ends_with("...")
     assert thrombin.Report.take<BenchError>(thrombin.Report.from<BenchError>(sample_error())) is .Some
 }
+
+test "bench: ABBA handler ratio (load-independent)" {
+    let report: thrombin.Report = sample_report()
+    let iters: u64 = 1000u64
+    let compact_total: u64 = 0u64
+    let json_total: u64 = 0u64
+    let pair: u64 = 0u64
+    while pair < 5u64 {
+        let a1: u64 = time_render(report, thrombin.Handler.Compact, iters)
+        let b1: u64 = time_render(report, thrombin.Handler.Json, iters)
+        let b2: u64 = time_render(report, thrombin.Handler.Json, iters)
+        let a2: u64 = time_render(report, thrombin.Handler.Compact, iters)
+        compact_total = compact_total + a1 + a2
+        json_total = json_total + b1 + b2
+        pair = pair + 1u64
+    }
+    assert compact_total > 0u64
+    assert json_total > 0u64
+    provide { std.sys.Host } {
+        let ratio_milli: u64 = if compact_total > 0u64 { json_total * 1000u64 / compact_total } else { 0u64 }
+        assert write_line("abba handler ratio | compact_total_ns=${compact_total} | json_total_ns=${json_total} | json_over_compact_milli=${ratio_milli}")
+    }
+}

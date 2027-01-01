@@ -9,7 +9,7 @@
     <a href="https://github.com/elcoosp/thrombin/releases/tag/v0.3.0"><img src="https://img.shields.io/badge/version-0.3.0-blue?style=flat-square" alt="Version 0.3.0"/></a>
     <a href="LICENSE-MIT"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue?style=flat-square" alt="License: MIT OR Apache-2.0"/></a>
     <a href="workspace.blood"><img src="https://img.shields.io/badge/blood-0.0.29-B3122E?style=flat-square" alt="Blood toolchain 0.0.29"/></a>
-    <a href="docs/STATUS.md"><img src="https://img.shields.io/badge/tests-197%20passing-brightgreen?style=flat-square" alt="197 tests passing"/></a>
+    <a href="docs/STATUS.md"><img src="https://img.shields.io/badge/tests-198%20passing-brightgreen?style=flat-square" alt="198 tests passing"/></a>
     <a href="docs/CLAIMS.md"><img src="https://img.shields.io/badge/unsafe-0-brightgreen?style=flat-square" alt="Zero unsafe"/></a>
     <a href="ROADMAP.md"><img src="https://img.shields.io/badge/gates-10%20passing-B3122E?style=flat-square" alt="10 gates passing"/></a>
   </p>
@@ -54,7 +54,7 @@ error[CFG-002]: invalid value for server.port: expected `number` at column 12
     1. expected `number` at column 12
 ```
 
-Run the whole suite with `blood check && blood lint && blood test` (197 tests).
+Run the whole suite with `blood check && blood lint && blood test` (198 tests).
 
 ## Features
 
@@ -170,6 +170,8 @@ done
 | `clamp_text` (UTF-8, max 32) | 10,000 | 14.6 |
 | `Report.take` hit / miss | 5,000 | 36.6 / 24.1 |
 
+Load-independent ABBA reference (`blood test -k 'bench: ABBA' --release --show-output`): Json is ~2.66× Compact on the shared host (5 ABBA pairs; load1 ~40), confirming the quiet-host ratio without relying on absolute timing.
+
 The typed path stays allocation-free until display. The erasure boundary (`Report.from`) materialises metadata and the JSON payload once; renderers read the report directly without cloning it. Timings vary with machine load; the complete workload list and security threat table are in [docs/hardening.md](docs/hardening.md).
 
 ## Fuzzing
@@ -267,7 +269,7 @@ Use `Snapshot.render` for the default options, or `Snapshot.render_with` to cont
 ## Status and support
 
 > [!NOTE]
-> Pre-1.0 (v0.1). Tested on Blood 0.0.29 with `blood check` clean, `blood lint` at zero findings and 197 passing tests. The `thrombin` package declares `caps: []` and has no dependencies.
+> Pre-1.0 (v0.1). Tested on Blood 0.0.29 with `blood check` clean, `blood lint` at zero findings and 198 passing tests. The `thrombin` package declares `caps: []` and has no dependencies.
 
 Known limits, all upstream-blocked and documented in [ROADMAP.md](ROADMAP.md):
 
