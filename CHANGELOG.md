@@ -2,11 +2,12 @@
 
 All notable changes to thrombin are documented here. Format follows Keep a Changelog.
 
-## [Unreleased]
+## [0.3.1] - 2027-01-01
 
 ### Security
 
 - `ExplainRegistry.render` now sanitizes hostile query codes and entry metadata.
+- Reference fuzz soak raised to 131,072 executions; ABBA handler ratio added.
 
 ## [0.3.0] - 2026-12-31
 

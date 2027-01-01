@@ -1,6 +1,6 @@
 Package {
     name: "example.config"
-    version: "0.3.0"
+    version: "0.3.1"
     entry: "example.config.main"
     caps: [.Stdio]
     deps: [
