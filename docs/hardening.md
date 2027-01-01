@@ -113,3 +113,20 @@ in ~28 ns (both include the `Vec` pop used to isolate the call).
   sites stay explicit (`Report.ctx_at(Site.at(...))`) until `std.Site` lands.
 - **Accepted — JSON C1 and DEL bytes:** RFC 8259 only requires escaping U+0000..U+001F, so JSON keeps
   C1/DEL characters as valid UTF-8; text handlers escape them through `sanitize_text`.
+
+
+## 6. Security audit pass (Blood 0.0.29)
+
+Audited parsers, decoders, and size limits after the 0.0.29 migration:
+
+| Surface | Audit result | Regression coverage |
+|---|---|---|
+| Derive template parser (`{field}`, `{{`, `}}`, positional) | malformed/out-of-range templates refused at comptime; no runtime indexing of user strings | `derive_tests.blood`, gate G1 |
+| `sanitize_text` / `clamp_text` | C0/DEL/C1 escaped; byte ceiling preserved on UTF-8 boundaries and idempotent | gate G8; coag `thrombin-sanitize-clamp` |
+| JSON renderers / `Snapshot.json_with` | RFC 8259 escaping, size clamp on metadata, no raw C0/DEL in output | gate G8; coag `thrombin-snapshot-json` |
+| GitHub annotation encoder | `%`, CR, LF, comma and colon escaped; values sanitized before escaping | gate G8; coag `thrombin-github-annotations` |
+| Snapshot → Report rehydration | code/kind/context preserved, renders deterministic, controls sanitized | gate G10; coag `thrombin-snapshot-adapter` |
+| OTel / JSON-RPC envelopes | hostile ids/messages escaped, valid JSON object shape | gate G4; coag `thrombin-otel-envelope` |
+| Library authority boundary | `caps: []`, no FFI, no `unsafe` | `blood check`; `thrombin/package.blood` |
+
+All eight coag targets completed the 65,536-execution reference soak with zero failures on Blood 0.0.29.
