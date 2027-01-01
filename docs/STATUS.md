@@ -11,7 +11,7 @@ and the coag fuzz gate.
 |---|---|---|
 | Typecheck | `blood check` | ok |
 | Lint | `blood lint` | 0 findings |
-| Tests | `blood test` | **198/198** |
+| Tests | `blood test` | **199/199** |
 | Fuzz gate | `blood test -k 'gate G9'` | **5/5** |
 | Fuzz reference campaign | `blood run thrombin.fuzz.main` | **131,072 execs, 0 failures** |
 

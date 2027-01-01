@@ -78,3 +78,20 @@ test "gate G3: explain rendering is deterministic" {
     assert ExplainRegistry.render(r, "CFG-001") == ExplainRegistry.render(r, "CFG-001")
     assert ExplainRegistry.render(r, "NOPE") == ExplainRegistry.render(r, "NOPE")
 }
+
+test "gate G3: ExplainRegistry.render sanitizes hostile entries and query codes" {
+    let r: ExplainRegistry = ExplainRegistry.new()
+    ExplainRegistry.add(mut r, ExplainEntry {
+        code: "HAT\x1b",
+        title: "title\x1b",
+        summary: "summary\x07",
+        help: "help\x00",
+        url: "https://x/\x1b",
+    })
+    let hit: str = ExplainRegistry.render(r, "HAT\x1b")
+    assert hit.contains("\\u001b") == true
+    assert hit.contains("\x1b") == false
+    let miss: str = ExplainRegistry.render(r, "nope\x1b")
+    assert miss.contains("\\u001b") == true
+    assert miss.contains("\x1b") == false
+}

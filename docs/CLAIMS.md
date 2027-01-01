@@ -5,7 +5,7 @@ Ratchet: a claim is never weakened to make a gate pass; counts only move up.
 
 | Claim | Where | Status |
 |---|---|---|
-| 198 tests pass on Blood 0.0.29 | `blood test` (2026-12-30) | tested |
+| 199 tests pass on Blood 0.0.29 | `blood test` (2026-12-30) | tested |
 | `blood check` is clean and `blood lint` has 0 findings | `blood check`, `blood lint` (2026-12-30) | tested |
 | The library package is pure: `caps: []`, no dependencies | `thrombin/package.blood`; `blood check` | inspected |
 | Four handlers render the same report (`Graphical`, `Compact`, `Json`, `Github`) | `thrombin/render.blood`, renderer tests | tested |
@@ -17,4 +17,5 @@ Ratchet: a claim is never weakened to make a gate pass; counts only move up.
 | Release benchmarks are recorded with workload and machine | `README.md` Benchmarks; `bench/bench.blood`; `docs/hardening.md` (2026-12-29) | measured |
 | glotte CLI v0.3.0+ uses thrombin Snapshot diagnostics | glotte repo CLI tests (17/17); integration note from GLOT-1 | reported |
 | OTel and JSON-RPC envelopes escape hostile ids/messages and leak no raw controls | `Report.otel`, `Report.jsonrpc_string`; gate G4 tests | tested |
+| ExplainRegistry render sanitizes hostile query codes and entry metadata | `ExplainRegistry.render`; gate G3 adversarial test | tested |
 | Licensed MIT OR Apache-2.0 | `LICENSE-MIT`, `LICENSE-APACHE`, README License | inspected |

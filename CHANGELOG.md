@@ -2,6 +2,12 @@
 
 All notable changes to thrombin are documented here. Format follows Keep a Changelog.
 
+## [Unreleased]
+
+### Security
+
+- `ExplainRegistry.render` now sanitizes hostile query codes and entry metadata.
+
 ## [0.3.0] - 2026-12-31
 
 ### Added

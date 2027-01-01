@@ -45,27 +45,27 @@ pub fn ExplainRegistry.render(r: ExplainRegistry, code: str) -> str {
     let found: Option<ExplainEntry> = ExplainRegistry.find(r, code)
     if found is .Some(e) {
         let out: str = ""
-        std.text.push(mut out, e.code)
+        std.text.push(mut out, thrombin.sanitize_text(e.code))
         if !e.title.is_empty() {
             std.text.push(mut out, ": ")
-            std.text.push(mut out, e.title)
+            std.text.push(mut out, thrombin.sanitize_text(e.title))
         }
         if !e.summary.is_empty() {
             std.text.push(mut out, "\n")
-            std.text.push(mut out, e.summary)
+            std.text.push(mut out, thrombin.sanitize_text(e.summary))
         }
         if !e.help.is_empty() {
             std.text.push(mut out, "\nhelp: ")
-            std.text.push(mut out, e.help)
+            std.text.push(mut out, thrombin.sanitize_text(e.help))
         }
         if !e.url.is_empty() {
             std.text.push(mut out, "\nsee: ")
-            std.text.push(mut out, e.url)
+            std.text.push(mut out, thrombin.sanitize_text(e.url))
         }
         out
     } else {
         let out: str = "unknown error code: "
-        std.text.push(mut out, code)
+        std.text.push(mut out, thrombin.sanitize_text(code))
         out
     }
 }
